@@ -14,6 +14,9 @@ jobs:
       matrix:
         sistema: [windows-latest, macos-15-intel]
         prueba: [run, nuevo, red, obs, rendimiento]
+        include:
+          - sistema: macos-14 # sin el permiso «Red local» de macOS 15, que aquí nadie puede aceptar
+            prueba: red
     name: ${{ matrix.prueba }} (${{ matrix.sistema }})
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
