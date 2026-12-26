@@ -11,6 +11,7 @@ import { Clips } from './clips.js';
 import { WebSources } from './web-sources.js';
 import { Control } from './control.js';
 import { Ptz, PROTOCOLS } from './ptz.js';
+import { ObsEngine } from './obs-engine.js';
 import crypto from 'node:crypto';
 import { ENCODERS, buildUrl, safeFileName, stamp } from './ffmpeg-args.js';
 
@@ -27,7 +28,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'cabina', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ]);
 // Un programa en vivo no puede pararse porque la ventana quede tapada o minimizada.
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -41,6 +42,7 @@ let clips = null;
 const toUi = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
 const web = new WebSources(path.join(here, 'web-preload.cjs'), toUi);
 const control = new Control();
+let obs = null;
 const ptz = new Ptz();
 
 /* ---------- Ajustes ---------- */
@@ -267,6 +269,24 @@ function registerIpc() {
     if (!PROTOCOLS[cfg?.proto]) throw new Error('Protocolo PTZ desconocido');
     return ptz.send(cfg, String(action), args || {});
   });
+  handle('obs:status', () => obs.status());
+  handle('obs:setup', () => obs.setup());
+  handle('obs:start', (v) => obs.start({ width: clamp(v?.width, 320, 3840, 1280), height: clamp(v?.height, 180, 2160, 720), fps: clamp(v?.fps, 10, 60, 30) }));
+  handle('obs:stop', () => obs.stop());
+  handle('obs:restart', (visible) => obs.restart(!!visible));
+  handle('obs:resend', () => obs.resend());
+  handle('obs:install', async () => {
+    const mac = process.platform === 'darwin';
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Plugins de OBS', extensions: mac ? ['plugin', 'pkg', 'zip', 'dll'] : process.platform === 'win32' ? ['dll', 'zip', 'exe'] : ['so', 'zip'] }] });
+    return r.canceled ? null : obs.install(r.filePaths[0]);
+  });
+  handle('obs:import', () => obs.import());
+  handle('obs:remove', (name) => obs.remove(name));
+  handle('obs:content', () => obs.content());
+  handle('obs:edit', (action, o) => obs.edit(String(action), o || {}));
+  handle('obs:answer', (sdp) => obs.reply?.(sdp && String(sdp)));
+  obs.on('offer', (sdp) => toUi('obs:offer', sdp));
+  obs.on('notice', (m) => toUi('notice', m));
   ipcMain.handle('web:obs', (e) => {
     if (!web.owns(e.sender)) throw new Error('Origen no autorizado');
     const s = control.state;
@@ -380,7 +400,7 @@ function createWindow() {
     quitting = true;
     web.closeAll(); ptz.close();
     const n = ndi; ndi = null; n?.kill();
-    Promise.all([outputs.stopAll(), control.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
+    Promise.all([outputs.stopAll(), control.stop(), obs.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
   });
   win.loadURL(`${ORIGIN}/index.html`);
 }
@@ -391,6 +411,7 @@ else {
   app.whenReady().then(async () => {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     clips = new Clips(ffmpegPath, bufferDir(), () => loadSettings().folder);
+    obs = new ObsEngine(path.join(app.getPath('userData'), 'motor-obs'));
     web.setup();
     setupSession();
     registerIpc();

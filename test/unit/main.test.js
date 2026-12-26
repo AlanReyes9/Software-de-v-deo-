@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { planFiles, checkLibrary } from '../../src/main/obs-plugins.js';
 import { visca, panasonic, checkTarget } from '../../src/main/ptz.js';
 import { obsRequest, obsAuth, vmixFunction, vmixXml, trustedRequest } from '../../src/main/control.js';
 import { clipArgs, buildUrl, redact, recordArgs, relayArgs, safeFileName, stamp } from '../../src/main/ffmpeg-args.js';
@@ -147,4 +148,22 @@ test('Panasonic AW y validación del destino', () => {
   assert.deepEqual(checkTarget({ proto: 'visca-tcp', host: ' 10.0.0.5 ' }), { proto: 'visca-tcp', host: '10.0.0.5', port: 5678 });
   for (const host of ['', 'a/b', 'a@b', 'x:80', '../']) assert.throws(() => checkTarget({ proto: 'panasonic', host }));
   assert.throws(() => checkTarget({ proto: 'ftp', host: 'a' })); assert.throws(() => checkTarget({ proto: 'sony', host: 'a', port: 70000 }));
+});
+
+test('plugins de OBS: reconoce .dll válidos y rechaza los de 32 bits', () => {
+  const pe = (machine, text) => { const b = Buffer.alloc(200); b.write('MZ'); b.writeUInt32LE(64, 60); b.write('PE\0\0', 64, 'latin1'); b.writeUInt16LE(machine, 68); b.write(text, 100); return b; };
+  assert.equal(checkLibrary(pe(0x8664, 'obs_module_load'), 'win32'), true);
+  assert.equal(checkLibrary(pe(0x8664, 'otra cosa'), 'win32'), false);
+  assert.throws(() => checkLibrary(pe(0x14c, 'obs_module_load'), 'win32'), /64 bits/);
+  assert.throws(() => checkLibrary(Buffer.from('hola'), 'win32'), /válido/);
+});
+
+test('plugins de OBS: ordena las distintas estructuras de .zip', () => {
+  const plan = (files) => { const r = planFiles(files, (f) => f.endsWith('mod.dll'), 'win32'); return [r.names, Object.fromEntries(r.copies)]; };
+  assert.deepEqual(plan(['obs-plugins/64bit/mod.dll', 'obs-plugins/64bit/mod.pdb', 'obs-plugins/64bit/mod/lib.dll', 'obs-plugins/32bit/mod.dll', 'data/obs-plugins/mod/locale/es.ini']),
+    [['mod'], { 'obs-plugins/64bit/mod.dll': 'bin/mod.dll', 'obs-plugins/64bit/mod/lib.dll': 'bin/mod/lib.dll', 'data/obs-plugins/mod/locale/es.ini': 'data/mod/locale/es.ini' }]);
+  assert.deepEqual(plan(['p/mod/bin/64bit/mod.dll', 'p/mod/bin/64bit/lib.dll', 'p/mod/data/a.effect', 'p/LEEME.txt']),
+    [['mod'], { 'p/mod/bin/64bit/mod.dll': 'bin/mod.dll', 'p/mod/bin/64bit/lib.dll': 'bin/lib.dll', 'p/mod/data/a.effect': 'data/mod/a.effect' }]);
+  assert.deepEqual(plan(['mod.dll', 'lib.dll', 'LEEME.txt']), [['mod'], { 'mod.dll': 'bin/mod.dll', 'lib.dll': 'bin/lib.dll' }]);
+  assert.deepEqual(plan(['lib.dll'])[0], []);
 });

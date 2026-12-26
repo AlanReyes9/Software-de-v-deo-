@@ -85,7 +85,7 @@ $('ads').append(h('b', {}, 'Publicidad'), adList, adCount, 'anuncios', h('div', 
 
 /* ---------- Entradas ---------- */
 const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['rotulo', 'Rótulos'], ['pantalla', 'Pantalla'], ['web', 'Plugins']];
-const TAB_OF = { ndi: 'camara', imagen: 'lista', color: 'lista' };
+const TAB_OF = { motor: 'web', ndi: 'camara', imagen: 'lista', color: 'lista' };
 $('tabs').append(...TABS.map(([k, n]) => h('button', { 'data-tab': k, onclick: () => { filter = k; render(); } }, n)));
 
 const tiles = new Map();
@@ -340,6 +340,10 @@ async function syncNdi() {
 /* ---------- Plugins web y control externo ---------- */
 desk?.onWebFrame((id, r, px) => engine.get(id)?.frame?.(r, px));
 desk?.onWebState((id, err) => { const s = engine.get(id); if (s) { s.error = err; engine.changed(); } });
+desk?.onObsOffer(async (sdp) => {
+  const s = engine.sources.find((x) => x.type === 'motor');
+  desk.obsAnswer(s ? await s.offer(sdp).catch(() => null) : null);
+});
 desk?.onNotice((m) => toast(m, true));
 
 let lastState = '';

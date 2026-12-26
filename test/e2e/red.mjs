@@ -157,7 +157,7 @@ try {
   if (real) {
     await guest.goto(link); await sleep(6000);
     const go = guest.locator('#gowebcam'); await go.waitFor({ state: 'visible', timeout: 30000 });
-    await until('botón de entrada', () => go.isEnabled(), 30000); await go.click();
+    await until('botón de entrada', () => go.isEnabled(), 30000); await go.click({ force: true }); // el botón de la página está animado
   } else {
     await guest.routeWebSocket(/vdo\.ninja/, signal);
     await guest.route('**/*', (r) => (r.request().url() === 'https://prueba.test/' ? r.fulfill({ contentType: 'text/html', body: '<h1>Invitado</h1>' }) : r.fulfill({ json: { servers: [] }, headers: { 'access-control-allow-origin': '*' } })));

@@ -537,7 +537,36 @@ class Guest extends LiveSource {
   toJSON() { const { guestId, returnId, secret } = this; return { ...this.base(), guestId, returnId, secret }; }
 }
 
-const TYPES = { ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, color: Color };
+// Escena del motor OBS, donde se ejecutan los plugins nativos.
+class Motor extends LiveSource {
+  async start() {
+    this.stopStream(); this.error = '';
+    if (!window.cabina) { this.error = 'Los plugins de OBS requieren la aplicación de escritorio'; return; }
+    const { w: width, h: height, fps } = this.engine;
+    try { await window.cabina.obsStart({ width, height, fps }); } catch (e) { this.error = String(e.message).replace(/^.*Error: /, ''); }
+    if (this.dead) window.cabina.obsStop();
+  }
+  async offer(sdp) {
+    this.pc?.close();
+    const pc = (this.pc = new RTCPeerConnection());
+    const got = new MediaStream();
+    pc.ontrack = ({ track, receiver }) => { receiver.jitterBufferTarget = 60; got.addTrack(track); };
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      if (pc.connectionState === 'connected') { this.stopStream(); this.error = ''; this.attach(got); got.getTracks().forEach((t) => { t.onended = null; }); this.engine.changed(); }
+      if (pc.connectionState === 'failed') window.cabina.obsResend(); // el motor vuelve a emitir solo
+    };
+    await pc.setRemoteDescription({ type: 'offer', sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    if (pc.iceGatheringState !== 'complete') await new Promise((r) => { pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') r(); }); setTimeout(r, 2500); });
+    return pc.localDescription.sdp;
+  }
+  stopStream() { super.stop(); }
+  stop() { this.pc?.close(); this.pc = null; this.stopStream(); window.cabina?.obsStop(); }
+  paint(ctx, w, h) { if (this.el?.readyState >= 2) super.paint(ctx, w, h); else card(ctx, w, h, this.name, this.error || 'Iniciando el motor OBS…'); }
+}
+
+const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, color: Color };
 export const createSource = (engine, cfg) => {
   if (!TYPES[cfg.type]) throw new Error(`Tipo de entrada desconocido: ${cfg.type}`);
   return new TYPES[cfg.type](engine, cfg);

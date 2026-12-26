@@ -23,7 +23,7 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 | Overlays web (fuentes «Navegador» de OBS, «Web Browser» de vMix), por dirección o archivo HTML | Sí |
 | Mandos que usan obs-websocket 5 (Stream Deck, Companion, Touch Portal) | Funciones principales |
 | Mandos que usan la API HTTP de vMix | Funciones principales |
-| Plugins instalables de OBS (`.dll`) | No: solo se ejecutan dentro de OBS. Usa la Cámara virtual de OBS como entrada |
+| Plugins instalables de OBS (`.dll`, `.zip`; `.pkg` o `.plugin` en Mac) | Sí: **Plugins → Instalar y usar plugins de OBS**. Cabina descarga una vez el motor oficial de OBS Studio 32.1 (unos 190 MB), lo ejecuta en segundo plano separado de tu OBS, y sus fuentes y filtros llegan como una entrada con imagen y sonido. Un `.dll` es código de Windows y no funciona en Mac: allí hay que usar la versión del plugin para macOS. Deben ser compatibles con OBS 32 y de 64 bits; los paneles propios se manejan en «Abrir la ventana completa de OBS». La entrada no tiene transparencia. Windows puede preguntar por el cortafuegos: no hace falta permitir el acceso |
 | NDI | Sí, entrada y salida |
 | Títulos GT de vMix, API TCP de vMix | No |
 

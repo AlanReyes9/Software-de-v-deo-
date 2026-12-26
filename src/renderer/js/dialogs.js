@@ -1,4 +1,5 @@
 import { h, field, check, select, openDialog, toast, cleanError } from './dom.js';
+import { obsDialog } from './obs-ui.js';
 import { inviteLink } from './calls.js';
 import { PTZ_KINDS, PTZ_PORT } from './ptz-ui.js';
 import { TITLE_KINDS, VFITS } from './sources.js';
@@ -38,6 +39,7 @@ const KINDS = [
   ['imagen', 'Imagen o logo', 'PNG con transparencia, JPG, WebP'],
   ['rotulo', 'Rótulo', 'Nombres, versículos, cinta, reloj, cuenta atrás'],
   ['web', 'Plugin web u overlay', 'Alertas, marcadores y gráficos de OBS o vMix por dirección web o archivo HTML'],
+  ['motor', 'Plugins de OBS', 'Instala y usa plugins nativos de OBS (.dll en Windows)'],
   ['color', 'Color o barras', 'Fondo liso o carta de ajuste']
 ];
 
@@ -56,6 +58,7 @@ export function addDialog(engine) {
       editDialog(engine, s);
     } else if (type === 'pantalla') screenDialog(engine);
     else if (type === 'web') webDialog(engine);
+    else if (type === 'motor') await obsDialog(engine);
     else if (type === 'ndi') await ndiDialog(engine);
     else if (type === 'llamada') callDialog(engine, await engine.add({ type, name: `Invitado ${engine.sources.filter((s) => s.type === 'llamada').length + 1}` }));
     else await liveDialog(engine, type);
@@ -139,9 +142,12 @@ export function pluginsDialog(engine, settings, onSaved) {
   const err = (k) => settings.controlErrors?.[k] && h('p', { class: 'note bad' }, settings.controlErrors[k]);
   const close = openDialog('Plugins y control externo', [
     h('h3', {}, 'Plugins web (OBS y vMix)'),
-    h('p', { class: 'note' }, 'Los overlays web funcionan aquí igual que en OBS y vMix. Los plugins instalables de OBS (.dll) solo pueden ejecutarse dentro de OBS: para usarlos, inicia la «Cámara virtual» de OBS y añádela aquí como cámara.'),
+    h('p', { class: 'note' }, 'Los overlays web funcionan aquí igual que en OBS y vMix.'),
     webs.length ? h('div', { class: 'items' }, webs.map((s) => h('div', {}, h('span', {}, s.name), h('button', { onclick: () => desk.webReload(s.id) }, 'Recargar'), h('button', { onclick: () => editDialog(engine, s) }, 'Ajustar')))) : null,
     h('button', { onclick: () => webDialog(engine), id: 'web-add' }, 'Añadir plugin web'),
+    h('h3', {}, 'Plugins instalables de OBS'),
+    h('p', { class: 'note' }, 'Instala plugins nativos de OBS (.dll en Windows, .pkg o .plugin en Mac) y usa sus fuentes y filtros como una entrada más.'),
+    h('button', { onclick: run(() => obsDialog(engine)), id: 'obs-open' }, 'Instalar y usar plugins de OBS'),
     h('h3', {}, 'Mandos y programas de control'),
     h('p', { class: 'note' }, 'Cabina responde como si fuera OBS o vMix, para usar Stream Deck, Bitfocus Companion, Touch Portal o un móvil. Admite las funciones principales, no todas.'),
     h('div', { class: 'two' }, h('div', { class: 'f' }, check('Protocolo de OBS (WebSocket)', c.obs, (v) => { c.obs = v; }), field('Puerto', port('obsPort')), err('obs')), h('div', { class: 'f' }, check('Protocolo de vMix (API web)', c.vmix, (v) => { c.vmix = v; }), field('Puerto', port('vmixPort')), err('vmix'))),
@@ -197,6 +203,7 @@ export async function editDialog(engine, s) {
     body.push(h('button', { onclick: () => s.start().then(touch) }, 'Volver a conectar'));
   }
   if (s.type === 'llamada') body.push(h('button', { onclick: () => callDialog(engine, s) }, 'Ver enlace del invitado'));
+  if (s.type === 'motor') body.push(h('button', { onclick: run(() => obsDialog(engine)) }, 'Plugins, fuentes y filtros'));
   if (s.type === 'ndi') body.push(field('Fuente NDI', h('input', { value: s.source, readOnly: true })), h('button', { onclick: run(() => ndiDialog(engine, s)) }, 'Cambiar fuente o calidad'));
   if (s.ptz) {
     const p = s.ptz; const net = h('div', { class: 'two' });

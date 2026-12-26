@@ -15,11 +15,15 @@ jobs:
             opcion: --win
             archivo: dist/*.exe
             app: dist/win-unpacked/Cabina Studio.exe
+            plugin: windows-x64.zip
+            sha: 0cf3138c1e806148a1ed6c62490ce8c0e8167bfc2faef8711fe3a7c92c0ba494
           - sistema: Mac-Intel
             runner: macos-15-intel
             opcion: --mac --x64
             archivo: dist/*.dmg
             app: dist/mac/Cabina Studio.app/Contents/MacOS/Cabina Studio
+            plugin: macos-universal.pkg
+            sha: 625c5f4df65760cc68ba0c8f6e0be68704f769d251339789fa4e800dc4071a24
     name: ${{ matrix.sistema }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -37,12 +41,15 @@ jobs:
       - run: node -e "require('fs').mkdirSync('capturas',{recursive:true})"
       - name: Prueba general
         if: always()
+        timeout-minutes: 8
         run: node test/e2e/run.mjs
       - name: Prueba de vertical, clips y plugins
         if: always()
+        timeout-minutes: 8
         run: node test/e2e/nuevo.mjs
       - name: Prueba de NDI, PTZ y videollamadas
         if: always()
+        timeout-minutes: 8
         run: node test/e2e/red.mjs
       - name: Crear instalador
         if: always()
@@ -51,13 +58,37 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Prueba del programa empaquetado
         if: always()
+        timeout-minutes: 5
         run: node test/e2e/red.mjs ndi
+        env:
+          CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
+      # Plugin real publicado por su autor: .dll y .zip en Windows, .pkg en Mac.
+      - name: Descargar plugin de OBS para la prueba
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/plugin" && cd "$RUNNER_TEMP/plugin"
+          curl -fsSL --retry 3 -o "${{ matrix.plugin }}" "https://github.com/royshil/obs-backgroundremoval/releases/download/1.3.2/obs-backgroundremoval-1.3.2-${{ matrix.plugin }}"
+          echo "${{ matrix.sha }}  ${{ matrix.plugin }}" > suma.txt
+          if command -v sha256sum >/dev/null; then sha256sum -c suma.txt; else shasum -a 256 -c suma.txt; fi
+          if [ "${{ matrix.sistema }}" = Windows ]; then
+            unzip -q "${{ matrix.plugin }}" -d x
+            echo "CABINA_PLUGIN=$(cygpath -w "$PWD/x/obs-plugins/64bit/obs-backgroundremoval.dll")" >> "$GITHUB_ENV"
+            echo "CABINA_PLUGIN2=$(cygpath -w "$PWD/${{ matrix.plugin }}")" >> "$GITHUB_ENV"
+          else
+            echo "CABINA_PLUGIN=$PWD/${{ matrix.plugin }}" >> "$GITHUB_ENV"
+          fi
+      - name: Prueba de plugins de OBS
+        if: always()
+        timeout-minutes: 12
+        run: node test/e2e/obs.mjs
         env:
           CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
       # Depende de un servicio externo: se informa, pero no bloquea el instalador.
       - name: Videollamada real con VDO.Ninja
         if: always()
         continue-on-error: true
+        timeout-minutes: 5
         run: node test/e2e/red.mjs llamada
         env:
           LLAMADA_REAL: '1'
