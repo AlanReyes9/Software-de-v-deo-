@@ -18,6 +18,8 @@ try {
   console.log(`${os.cpus()[0].model} · ${os.cpus().length} núcleos · ${Math.round(os.totalmem() / 1e9)} GB`);
   console.log('Gráfica:', await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl'); const x = g?.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'sin WebGL'; }));
   console.log('Aceleración:', JSON.stringify(await app.evaluate(({ app: a }) => a.getGPUFeatureStatus())));
+  let late = 0; let n = 0; for (let t = performance.now(), end = t + 3000; t < end; n++) { await new Promise((r) => { setTimeout(r, 33); }); const now = performance.now(); late = Math.max(late, now - t - 33); t = now; }
+  console.log(`Reloj del sistema sin Cabina (carga ${os.loadavg()[0].toFixed(1)}): ${(n / 3).toFixed(1)} de 30 por segundo, retraso máximo ${Math.round(late)} ms`);
   const measure = async (name) => {
     await page.waitForTimeout(1500); await app.evaluate(({ app: a }) => { a.getAppMetrics(); });
     const r = await page.evaluate(async () => {

@@ -30,7 +30,7 @@ const env = { ...process.env, CABINA_USER_DATA: f('datos'), XDG_VIDEOS_DIR: dir 
 const args = [root, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
 const app = await _electron.launch({ executablePath: require('electron'), args, env });
 const page = await app.firstWindow();
-page.setDefaultTimeout(6000);
+page.setDefaultTimeout(process.env.CABINA_LENTO ? 25000 : 6000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

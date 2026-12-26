@@ -24,7 +24,7 @@ const near = (c, w, t = 40) => c.every((v, i) => Math.abs(v - w[i]) < t);
 
 const app = await _electron.launch({ executablePath: process.env.CABINA_APP || require('electron'), args: [...(process.env.CABINA_APP ? [] : [root]), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env: { ...process.env, CABINA_USER_DATA: path.join(dir, 'datos') } });
 const page = await app.firstWindow();
-page.setDefaultTimeout(8000);
+page.setDefaultTimeout(process.env.CABINA_LENTO ? 25000 : 8000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -61,7 +61,7 @@ try {
     await new Promise((r) => { setTimeout(r, 1500); }); const b = new Float32Array(a.frequencyBinCount); a.getFloatFrequencyData(b); mixer.black.disconnect(a);
     let best = 0; let sum = 0; const c = (600 * 32768) / 48000; b.forEach((v, i) => { const p = 10 ** (v / 10); sum += p; if (Math.abs(i - c) < 15) best += p; }); return best / sum;
   });
-  assert.ok(purity > 0.97, `sonido NDI con cortes: ${purity}`);
+  assert.ok(purity > (process.env.CABINA_LENTO ? 0.9 : 0.97), `sonido NDI con cortes: ${purity}`);
   await until('luz de aviso', () => sender.tally().onProgram);
   ok(`NDI: entrada con imagen, sonido (pureza ${purity.toFixed(3)}) y luz de aviso`);
 

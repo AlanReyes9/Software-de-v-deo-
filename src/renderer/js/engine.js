@@ -32,7 +32,7 @@ export class Engine extends EventTarget {
     this.ndi = new Ndi(this);
     this.frames = 0; this.late = 0; this.cost = 0;
     this.timer = new Worker('/js/timer.js');
-    this.timer.onmessage = () => this.tick();
+    this.timer.onmessage = () => { try { this.tick(); } finally { this.timer.postMessage(0); } };
     this.setup(720, 30);
   }
 

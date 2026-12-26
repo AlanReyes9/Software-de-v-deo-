@@ -556,7 +556,8 @@ class Motor extends LiveSource {
       if (pc.connectionState === 'connected') { this.stopStream(); this.error = ''; this.attach(got); got.getTracks().forEach((t) => { t.onended = null; }); this.engine.changed(); }
       if (pc.connectionState === 'failed') window.cabina.obsResend(); // el motor vuelve a emitir solo
     };
-    await pc.setRemoteDescription({ type: 'offer', sdp });
+    // El cifrado lo inicia OBS: su biblioteca no admite el saludo fragmentado de Chromium.
+    await pc.setRemoteDescription({ type: 'offer', sdp: sdp.replaceAll('a=setup:actpass', 'a=setup:active') });
     await pc.setLocalDescription(await pc.createAnswer());
     if (pc.iceGatheringState !== 'complete') await new Promise((r) => { pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') r(); }); setTimeout(r, 2500); });
     this.sdp = { offer: sdp, answer: pc.localDescription.sdp };

@@ -18,6 +18,7 @@ jobs:
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
     env:
+      CABINA_LENTO: ${{ startsWith(matrix.sistema, 'macos') && '1' || '' }}
       SHOTS: ${{ github.workspace }}/capturas
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +26,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true # el indexado de Spotlight satura la máquina de pruebas
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm test
@@ -59,6 +62,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
+      CABINA_LENTO: ${{ matrix.sistema == 'Mac-Intel' && '1' || '' }}
       SHOTS: ${{ github.workspace }}/capturas
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +70,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true # el indexado de Spotlight satura la máquina de pruebas
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm test

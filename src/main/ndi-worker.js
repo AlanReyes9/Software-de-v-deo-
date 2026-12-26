@@ -67,7 +67,7 @@ async function setSender(key, name) {
 }
 
 const HANDLERS = {
-  sources: ({ n }) => say({ t: 'sources', n, list: list().map((s) => s.name) }),
+  sources: ({ n }) => say({ t: 'sources', n, list: [...new Set(list().map((s) => s.name))] }),
   open: ({ id, name, low }) => open(id, name, low),
   close: ({ id }) => close(id),
   ack: ({ id }) => { const m = inputs.get(id); if (m) m.wait = false; },
