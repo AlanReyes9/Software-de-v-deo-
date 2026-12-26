@@ -72,7 +72,7 @@ jobs:
           echo "${{ matrix.sha }}  ${{ matrix.plugin }}" > suma.txt
           if command -v sha256sum >/dev/null; then sha256sum -c suma.txt; else shasum -a 256 -c suma.txt; fi
           if [ "${{ matrix.sistema }}" = Windows ]; then
-            unzip -q "${{ matrix.plugin }}" -d x
+            mkdir x && /c/Windows/System32/tar.exe -xf "${{ matrix.plugin }}" -C x
             echo "CABINA_PLUGIN=$(cygpath -w "$PWD/x/obs-plugins/64bit/obs-backgroundremoval.dll")" >> "$GITHUB_ENV"
             echo "CABINA_PLUGIN2=$(cygpath -w "$PWD/${{ matrix.plugin }}")" >> "$GITHUB_ENV"
           else
