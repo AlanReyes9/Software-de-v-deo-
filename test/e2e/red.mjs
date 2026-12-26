@@ -81,11 +81,11 @@ try {
   ok(`NDI: salida horizontal y vertical (${(o.n / 3.5).toFixed(0)} fps en la prueba)`);
 
   // Si el proceso NDI se cae, el programa sigue y NDI vuelve solo.
-  const before = await ev(() => cabinaEngine.frames);
   await app.evaluate(({ app: a }) => { process.kill(a.getAppMetrics().find((m) => m.serviceName === 'Cabina NDI' || m.name === 'Cabina NDI').pid); });
   await ev(() => { cabinaEngine.sources[0].img?.close(); cabinaEngine.sources[0].img = null; });
   await until('reconexión NDI', () => ev(() => !!cabinaEngine.sources[0].img), 30000);
-  assert.ok((await ev(() => cabinaEngine.frames)) > before + 20);
+  const before = await ev(() => cabinaEngine.frames); await sleep(2000);
+  assert.ok((await ev(() => cabinaEngine.frames)) > before + 20, 'el programa se detuvo tras el fallo de NDI');
   ok('NDI: recuperación automática tras un fallo');
   await page.click('#b-settings'); await page.selectOption('#ndi-out', ''); await page.click('#ok'); await until('ajustes', async () => !(await page.$eval('#dlg', (d) => d.open)));
 
