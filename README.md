@@ -11,6 +11,8 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 - **Mezcla:** previa y programa, corte, fundido, mezclar, barrido, cubo, palanca, fundido a negro y 4 capas.
 - **PiP:** botón en cada entrada; posición, tamaño, forma, borde y sombra. Se arrastra sobre el programa.
 - **Vertical 9:16:** se compone a la vez que el horizontal, con encuadre propio por entrada. Se puede grabar y emitir en uno, otro o ambos.
+- **Lienzo vertical a tu gusto:** coloca el programa y cualquier entrada arrastrando, con plantillas, fondo, encuadre, esquinas redondeadas y formatos 9:16, 3:4, 4:5 y 1:1. El PiP tiene su propia posición en vertical.
+- **Rendimiento:** usa la tarjeta gráfica para componer, reproducir y codificar cuando está disponible (**Ajustes → Rendimiento** lo muestra); los vídeos que no se usan sueltan su memoria.
 - **Clips:** guarda los últimos 15, 30 o 60 segundos sin haber grabado; recorta y exporta en horizontal, vertical o cuadrado.
 - **Audio:** volumen, vúmetro, silencio, escucha individual, «audio sigue al vídeo» y limitador.
 - **Publicidad y Auto TV:** lanza anuncios al acabar el tema, o cada N temas, y vuelve solo a la lista.
@@ -31,13 +33,13 @@ El control externo viene desactivado y, al activarlo, solo acepta este equipo sa
 
 ## Instalar en Windows
 
-En GitHub: **Actions → Instalador → última ejecución → Artifacts → Cabina-Studio-Windows**. El instalador no está firmado, así que Windows mostrará un aviso de SmartScreen.
+Descarga el `.exe` de la [última versión](https://github.com/AlanReyes9/Software-de-v-deo-/releases/latest). El instalador no está firmado, así que Windows mostrará un aviso de SmartScreen.
 
 ## Instalar en Mac Intel
 
-Requiere macOS 13.5 (Ventura) o posterior. En **Artifacts → Cabina-Studio-Mac-Intel** está el `.dmg`: ábrelo y arrastra el programa a Aplicaciones.
+Requiere macOS 13.5 (Ventura) o posterior. Descarga el `.dmg` de la [última versión](https://github.com/AlanReyes9/Software-de-v-deo-/releases/latest), ábrelo y arrastra el programa a Aplicaciones.
 
-El programa no lleva firma de Apple. La primera vez macOS lo bloqueará: ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente**. Después permite cámara, micrófono y red local cuando lo pida. Para capturar la pantalla, actívalo en **Grabación de pantalla** y vuelve a abrirlo.
+El programa no lleva firma de Apple. La primera vez macOS lo bloqueará: ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente**, o ejecuta en Terminal `xattr -dr com.apple.quarantine "/Applications/Cabina Studio.app"`. Después permite cámara, micrófono y red local cuando lo pida. Para capturar la pantalla, actívalo en **Grabación de pantalla** y vuelve a abrirlo.
 
 ## Videollamadas y NDI
 

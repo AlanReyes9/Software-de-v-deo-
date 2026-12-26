@@ -3,6 +3,7 @@ import { obsDialog } from './obs-ui.js';
 import { inviteLink } from './calls.js';
 import { PTZ_KINDS, PTZ_PORT } from './ptz-ui.js';
 import { TITLE_KINDS, VFITS } from './sources.js';
+import { hardwareH264 } from './capture.js';
 import { PIP_SHAPES, PIP_DEFAULT, drawPip, pipMove, pipRect } from './pip.js';
 
 const desk = window.cabina;
@@ -346,9 +347,13 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
   const s = structuredClone(settings);
   const dev = await devices();
   const num = (k, min, max) => h('input', { type: 'number', value: s[k], min, max, oninput: (e) => { s[k] = Number(e.target.value); } });
+  const gpu = desk ? await desk.gpu().catch(() => null) : null;
+  const gpuName = (() => { const g = document.createElement('canvas').getContext('webgl'); const x = g?.getExtension('WEBGL_debug_renderer_info'); const n = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''; g?.getExtension('WEBGL_lose_context')?.loseContext(); return /ANGLE \([^,]*, (?:ANGLE Metal Renderer: )?([^,]+)/.exec(n)?.[1] || n || 'no detectada'; })();
+  const yes = (v) => (/^enabled/.test(v || '') ? 'sí' : 'no');
+  const encodes = await hardwareH264(engine.w, engine.h, engine.fps).catch(() => false);
   const encs = desk ? await desk.encoders() : [{ id: 'libx264', label: 'Navegador' }];
   const dst = h('div', { class: 'f' });
-  const formats = [['H', 'Horizontal 16:9'], ['V', 'Vertical 9:16']];
+  const formats = [['H', 'Horizontal 16:9'], ['V', 'Vertical']];
   const servers = [['', 'Elegir servicio…'], ['rtmp://a.rtmp.youtube.com/live2', 'YouTube'], ['rtmps://live-api-s.facebook.com:443/rtmp', 'Facebook'], ['rtmp://live.twitch.tv/app', 'Twitch'], ['rtmps://live-upload.instagram.com:443/rtmp', 'Instagram']];
   const draw = () => dst.replaceChildren(...s.destinations.map((d, i) => {
     const url = h('input', { value: d.server, placeholder: 'rtmp://servidor/app', oninput: (e) => { d.server = e.target.value; } });
@@ -369,6 +374,11 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
       field('Fotogramas por segundo', Object.assign(select([25, 30, 50, 60].map((n) => [String(n), String(n)]), String(s.fps), (v) => { s.fps = Number(v); }), { disabled: busy }))),
     field('Codificador', select([['auto', 'Automático (gráfica si está disponible)'], ...encs.map((e) => [e.id, e.label])], s.encoder, (v) => { s.encoder = v; })),
     h('div', { class: 'two' }, field('Caudal de emisión (kbps)', num('streamKbps', 500, 20000)), field('Caudal de grabación (kbps)', num('recordKbps', 1000, 60000))),
+    desk && h('h3', {}, 'Rendimiento'),
+    desk && h('div', { class: 'two' },
+      field('Tarjeta gráfica', select([['integrada', 'Integrada'], ['dedicada', 'Dedicada'], ['auto', 'La que elija el sistema']], s.gpu, (v) => { s.gpu = v; })),
+      field('Uso de memoria', select([['auto', 'Automático'], ['ligera', 'Ligero'], ['normal', 'Normal']], s.memory, (v) => { s.memory = v; }))),
+    gpu && h('p', { class: 'note', id: 'gpu-info' }, `En uso: ${gpuName}. Compone la imagen: ${yes(gpu.canvas)}. Reproduce vídeos: ${yes(gpu.decode)}. Codifica al grabar y emitir: ${encodes ? 'sí' : 'no'}. Los cambios de esta sección se aplican al volver a abrir Cabina.`),
     h('h3', {}, 'Audio'),
     field('Salida de audífonos', select([['', 'Predeterminada'], ...dev.out.filter(([v]) => v !== 'default')], localStorage.sink || '', (v) => { localStorage.sink = v; engine.mixer.ctx.setSinkId?.(v).catch((e) => toast(e.message, true)); })),
     h('h3', {}, 'Grabaciones'),

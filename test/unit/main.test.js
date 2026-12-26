@@ -10,7 +10,8 @@ import { obsRequest, obsAuth, vmixFunction, vmixXml, trustedRequest } from '../.
 import { clipArgs, buildUrl, redact, recordArgs, relayArgs, safeFileName, stamp } from '../../src/main/ffmpeg-args.js';
 import { parseRange, allowMedia } from '../../src/main/files.js';
 import { cubePoint } from '../../src/renderer/js/transitions.js';
-import { cleanPip, pipRect, pipMove } from '../../src/renderer/js/pip.js';
+import { cleanPip, pipRect, pipMove, pipMoveVertical } from '../../src/renderer/js/pip.js';
+import { cleanLayout, layoutSize, template, dragRect } from '../../src/renderer/js/lienzo.js';
 import { Ads } from '../../src/renderer/js/ads.js';
 
 test('dirección RTMP', () => {
@@ -180,4 +181,26 @@ test('plugins de OBS en Windows: van a su carpeta habitual sin pisar archivos de
   fs.rmSync(path.join(d, 'p'), { recursive: true }); s.deploy(app);
   assert.equal(fs.existsSync(path.join(app, 'obs-plugins/64bit/mod.dll')), false); assert.equal(read('obs-plugins/64bit/obs-ffmpeg.dll'), 'original');
   fs.rmSync(d, { recursive: true });
+});
+test('lienzo vertical: valida datos, plantillas e imán', () => {
+  const l = cleanLayout({ format: 'x', color: 'rojo', items: [{ src: 'a', w: 9999, zoom: 'x', round: -4 }] });
+  assert.deepEqual([l.format, l.color, l.items[0].w, l.items[0].zoom, l.items[0].round], ['9:16', '#000000', 300, 100, 0]);
+  assert.equal(cleanLayout().items[0].src, 'programa'); assert.deepEqual(cleanLayout({ items: [] }).items, []);
+  assert.deepEqual(layoutSize('4:5', 720), [720, 900]); assert.deepEqual(layoutSize('9:16', 1080), [1080, 1920]);
+  const c = template('arriba', '9:16', 'cam').items; assert.ok(Math.abs(c[0].h - 31.64) < 0.01 && Math.abs(c[0].h + c[1].h - 100) < 1e-9);
+  assert.equal(template('camara', '9:16', '').items.length, 1);
+  const r = { x: 20, y: 20, w: 40, h: 40 };
+  assert.deepEqual(dragRect(r, 'move', -19, 11), { x: 0, y: 30, w: 40, h: 40 }); // a la izquierda y centrado en alto
+  assert.deepEqual(dragRect(r, 'se', 39, -100), { x: 20, y: 20, w: 80, h: 3 });
+  assert.equal(dragRect(r, 'move', -19, 0, undefined, undefined, 0).x, 1);
+});
+test('el PiP vertical tiene posición propia sin tocar la horizontal', () => {
+  const p = cleanPip({ x: 100, y: 100, size: 30 }); const flat = pipRect(p, 1280, 720);
+  pipMoveVertical(p, 100, 300, 720, 1280, 40);
+  const r = pipRect(p, 720, 1280); assert.ok(Math.abs(r.x - 100) < 1e-6 && Math.abs(r.y - 300) < 1e-6 && Math.abs(r.w - 489.6) < 1);
+  assert.deepEqual(pipRect(cleanPip(p), 1280, 720), flat); assert.deepEqual(cleanPip(p).v, p.v);
+});
+test('modo directo: copia el vídeo de la gráfica', () => {
+  const a = recordArgs({ direct: true, encoder: 'h264_videotoolbox' }, 'x.mp4').join(' ');
+  assert.ok(a.includes('-c:v copy') && a.includes('-c:a aac') && !a.includes('videotoolbox') && !a.includes('-r '));
 });

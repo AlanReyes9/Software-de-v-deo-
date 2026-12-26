@@ -20,14 +20,17 @@ function blurred(img, iw, ih, src) {
 }
 function place(ctx, img, iw, ih, w, h, src) {
   if (!iw || !ih) return;
-  const tall = h > w;
-  const mode = tall ? src.vFit : src.fit;
+  const tall = h >= w;
+  const box = src.box; // encuadre propio dentro del lienzo vertical
+  const free = box && box.fit !== 'auto';
+  const mode = free ? box.fit : tall ? src.vFit : src.fit;
   let dw = w; let dh = h;
   if (mode !== 'estirar') {
     const s = mode === 'llenar' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
     dw = iw * s; dh = ih * s;
   }
-  const focus = tall ? src.vFocus / 100 : 0.5;
+  if (box) { dw *= box.zoom / 100; dh *= box.zoom / 100; }
+  const focus = free ? box.fx / 100 : tall ? src.vFocus / 100 : 0.5;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
   if (src.mirror && img !== src.frozen) { ctx.translate(w, 0); ctx.scale(-1, 1); }
@@ -38,7 +41,7 @@ function place(ctx, img, iw, ih, w, h, src) {
     ctx.imageSmoothingQuality = g;
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, w, h);
   }
-  ctx.drawImage(img, (w - dw) * (src.mirror ? 1 - focus : focus), (h - dh) / 2, dw, dh);
+  ctx.drawImage(img, (w - dw) * (src.mirror ? 1 - focus : focus), (h - dh) * (free ? box.fy / 100 : 0.5), dw, dh);
   ctx.restore();
 }
 
@@ -71,6 +74,7 @@ class Source {
     if (cfg.type === 'camara' || cfg.type === 'ndi') this.ptz = cleanPtz(cfg.ptz);
     this.error = '';
     this.frozen = null;
+    this.box = null;
   }
   get hasAudio() { return this.engine.mixer.channels.has(this.id); }
   get transparent() { return false; }
@@ -175,16 +179,25 @@ class Screen extends LiveSource {
   replace(stream) { this.stop(); this.error = ''; this.attach(stream); }
 }
 
+const MAX_IMAGE = 2560;
 class ImageSource extends Source {
   constructor(e, c) { super(e, c); this.path = c.path || ''; this.url = c.url || (c.path ? mediaUrl(c.path) : ''); }
   async start() {
     this.error = '';
     const img = new Image();
     img.src = this.url;
-    try { await img.decode(); this.img = img; } catch { this.error = 'No se puede abrir la imagen'; }
+    try {
+      await img.decode();
+      this.iw = img.naturalWidth; this.ih = img.naturalHeight;
+      // Una foto de cámara abierta ocupa más de 90 MB: se guarda al tamaño que hace falta.
+      const k = MAX_IMAGE / Math.max(this.iw, this.ih);
+      this.img = k < 1 ? await createImageBitmap(img, { resizeWidth: Math.max(1, Math.round(this.iw * k)), resizeHeight: Math.max(1, Math.round(this.ih * k)), resizeQuality: 'high' }) : img;
+      if (this.dead) this.stop();
+    } catch { this.error = 'No se puede abrir la imagen'; }
   }
   get transparent() { return true; }
-  paint(ctx, w, h) { if (this.img) place(ctx, this.img, this.img.naturalWidth, this.img.naturalHeight, w, h, this); }
+  paint(ctx, w, h) { if (this.img) place(ctx, this.img, this.iw, this.ih, w, h, this); }
+  stop() { super.stop(); this.img?.close?.(); this.img = null; }
   toJSON() { return { ...this.base(), path: this.path }; }
 }
 
@@ -217,10 +230,35 @@ class Playlist extends Source {
   }
   stop() { this.want = false; this.el.onended = this.el.onerror = null; this.el.pause(); this.el.removeAttribute('src'); this.el.load(); super.stop(); }
   get playing() { return this.want; }
-  get time() { return this.el.currentTime || 0; }
-  get duration() { return Number.isFinite(this.el.duration) ? this.el.duration : 0; }
+  get time() { return this.parked ? this.parked.time : this.el.currentTime || 0; }
+  get duration() { return Number.isFinite(this.el.duration) ? this.el.duration : this.parked?.duration || 0; }
   get remaining() { return Math.max(0, this.duration - this.time); }
+  // Un vídeo abierto retiene decenas de MB aunque esté en pausa. Si nadie lo ve se cierra, queda
+  // su último fotograma y vuelve al mismo punto en cuanto se necesita.
+  idle(unused, now) {
+    if (!unused || this.want) { this.unusedAt = 0; if (this.asleep) this.wake(); return; }
+    this.unusedAt ||= now;
+    const { el } = this;
+    if (this.asleep || now - this.unusedAt < 3000 || el.readyState < 2 || el.seeking || this.itemError || !this.items[this.index].url) return;
+    this.parked = { time: el.currentTime, duration: this.duration, sound: !el.videoWidth };
+    if (el.videoWidth) {
+      const k = Math.min(1, 960 / Math.max(el.videoWidth, el.videoHeight));
+      this.still = canvas(Math.round(el.videoWidth * k), Math.round(el.videoHeight * k));
+      this.still.getContext('2d').drawImage(el, 0, 0, this.still.width, this.still.height);
+    }
+    this.asleep = true; this.hold = null;
+    el.removeAttribute('src'); el.load();
+  }
+  wake() {
+    if (!this.asleep) return;
+    const { el, parked } = this;
+    this.asleep = false;
+    el.src = this.items[this.index].url;
+    el.currentTime = parked.time;
+    el.addEventListener('loadeddata', () => { if (this.parked === parked) this.parked = null; }, { once: true });
+  }
   load(i) {
+    this.asleep = false; this.parked = null; this.still = null;
     if (!this.items.length) { this.el.pause(); this.el.removeAttribute('src'); this.want = false; return; }
     if (this.el.videoWidth && this.el.readyState >= 2) {
       // Se conserva el último fotograma para que no haya un parpadeo negro entre vídeos.
@@ -245,13 +283,14 @@ class Playlist extends Source {
   play() {
     if (!this.items.length) return;
     this.want = true;
+    this.wake();
     if (this.itemError) { this.skipBroken(); this.engine.changed(); return; }
     this.el.play().catch(() => {});
     this.engine.changed();
   }
   pause() { this.want = false; this.el.pause(); this.engine.changed(); }
   toggle() { if (this.want) this.pause(); else this.play(); }
-  seek(t) { if (this.duration) this.el.currentTime = Math.max(0, Math.min(this.duration - 0.05, t)); }
+  seek(t) { if (this.asleep) { this.parked.time = Math.max(0, Math.min(this.duration - 0.05, t)); this.wake(); } else if (this.duration) this.el.currentTime = Math.max(0, Math.min(this.duration - 0.05, t)); }
   go(d) { this.load(this.index + d); }
   ended() {
     const last = this.index === this.items.length - 1;
@@ -265,10 +304,12 @@ class Playlist extends Source {
     const el = this.el;
     if (!this.items.length) card(ctx, w, h, this.name, 'Lista vacía: añade archivos en ⚙');
     else if (this.itemError) card(ctx, w, h, this.items[this.index].name, this.itemError, '#ff9d8a');
-    else if (el.readyState >= 2 && el.videoWidth) { this.hold = null; place(ctx, el, el.videoWidth, el.videoHeight, w, h, this); }
+    else if (this.parked?.sound) this.paintAudio(ctx, w, h);
+    else if (el.readyState >= 2 && el.videoWidth) { this.hold = this.still = null; place(ctx, el, el.videoWidth, el.videoHeight, w, h, this); }
     else if (el.readyState >= 1 && !el.videoWidth) this.paintAudio(ctx, w, h);
-    else if (this.hold && h <= w) ctx.drawImage(this.hold, 0, 0, w, h);
-    else if (this.hold) place(ctx, this.hold, this.hold.width, this.hold.height, w, h, { vFit: this.vFit, vFocus: this.vFocus, fit: 'ajustar' });
+    else if (this.still) place(ctx, this.still, this.still.width, this.still.height, w, h, this);
+    else if (this.hold && h < w) ctx.drawImage(this.hold, 0, 0, w, h);
+    else if (this.hold) place(ctx, this.hold, this.hold.width, this.hold.height, w, h, { vFit: this.vFit, vFocus: this.vFocus, fit: 'ajustar', box: this.box });
   }
   paintAudio(ctx, w, h) {
     card(ctx, w, h, this.items[this.index].name, '');
@@ -315,14 +356,14 @@ class Title extends Source {
   paint(ctx, w, h) {
     const u = Math.min(w, h) / 720;
     // En vertical se sube el rótulo: las apps tapan la parte baja con sus botones.
-    const base = h > w ? h * 0.8 : h;
+    const base = h >= w ? h * (this.engine.layout.base / 100) : h;
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     const font = (px, wt = 700) => { ctx.font = `${wt} ${px * u}px ${FONT}`; };
     if (this.kind === 'tercio') {
       font(40); const a = ctx.measureText(this.text).width;
       font(25, 500); const b = this.sub ? ctx.measureText(this.sub).width : 0;
       const bw = Math.min(w - 130 * u, Math.max(a, b, 240 * u) + 56 * u);
-      const bh = (this.sub ? 108 : 74) * u; const x = (h > w ? 36 : 64) * u; const y = base - 72 * u - bh;
+      const bh = (this.sub ? 108 : 74) * u; const x = (h >= w ? 36 : 64) * u; const y = base - 72 * u - bh;
       ctx.fillStyle = 'rgba(8,14,22,.88)'; ctx.fillRect(x, y, bw, bh);
       ctx.fillStyle = this.color; ctx.fillRect(x, y, 9 * u, bh);
       ctx.fillStyle = '#fff'; font(40); ctx.fillText(this.text, x + 32 * u, y + 39 * u, bw - 48 * u);

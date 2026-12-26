@@ -1,7 +1,7 @@
 {
   "name": "cabina-studio",
   "productName": "Cabina Studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Mezclador de vídeo en vivo, emisión y grabación para escritorio",
   "main": "src/main/main.js",
   "type": "module",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit/*.test.js",
-    "test:e2e": "node test/e2e/run.mjs && node test/e2e/nuevo.mjs && node test/e2e/red.mjs",
+    "test:e2e": "node test/e2e/run.mjs && node test/e2e/nuevo.mjs && node test/e2e/lienzo.mjs && node test/e2e/red.mjs",
     "dist": "electron-builder --publish never"
   },
   "build": {

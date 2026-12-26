@@ -10,7 +10,10 @@ export const ENCODERS = {
   h264_videotoolbox: { label: 'Apple VideoToolbox', args: ['-realtime', '1'] }
 };
 
-function encodeArgs({ encoder = 'libx264', fps = 30, videoKbps = 4500, audioKbps = 160, gopSeconds = 2 }) {
+function encodeArgs({ encoder = 'libx264', fps = 30, videoKbps = 4500, audioKbps = 160, gopSeconds = 2, direct = false }) {
+  const audio = ['-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '48000', '-ac', '2', '-af', 'aresample=async=1000'];
+  // La gráfica ya entregó H.264 con el caudal pedido: se copia tal cual.
+  if (direct) return ['-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'copy', ...audio];
   const enc = ENCODERS[encoder] ? encoder : 'libx264';
   const gop = Math.round(fps * gopSeconds); // fotograma clave cada 2 s, lo que piden YouTube y Facebook
   return [
@@ -21,12 +24,11 @@ function encodeArgs({ encoder = 'libx264', fps = 30, videoKbps = 4500, audioKbps
     '-b:v', `${videoKbps}k`, '-maxrate', `${videoKbps}k`, '-bufsize', `${videoKbps * 2}k`,
     '-g', String(gop),
     ...(enc === 'libx264' ? ['-keyint_min', String(gop), '-sc_threshold', '0'] : []),
-    '-c:a', 'aac', '-b:a', `${audioKbps}k`, '-ar', '48000', '-ac', '2',
-    '-af', 'aresample=async=1000'
+    ...audio
   ];
 }
 
-const INPUT = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-fflags', '+genpts', '-i', 'pipe:0'];
+const INPUT = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-fflags', '+genpts', '-threads', '2', '-i', 'pipe:0'];
 
 export function recordArgs(opts, file) {
   // MP4 fragmentado: si se va la luz o se cierra el programa, lo grabado sigue siendo reproducible.
@@ -41,7 +43,7 @@ export function streamEncodeArgs(opts) {
 // Repetición: fragmentos de 1 s en disco; un clip se arma uniendo los últimos sin recodificar.
 export function bufferArgs(opts, dir) {
   const args = encodeArgs({ ...opts, gopSeconds: 1 });
-  if (args.includes('libx264')) { args[args.indexOf('veryfast')] = 'ultrafast'; args.push('-tune', 'zerolatency'); }
+  if (!opts.direct && args.includes('libx264')) { args[args.indexOf('veryfast')] = 'ultrafast'; args.push('-tune', 'zerolatency'); }
   return [...INPUT, ...args, '-f', 'segment', '-segment_time', '1', '-segment_format', 'mpegts', path.join(dir, 'seg_%07d.ts')];
 }
 

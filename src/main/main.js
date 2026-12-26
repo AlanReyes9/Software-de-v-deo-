@@ -28,7 +28,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'cabina', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ]);
 // Un programa en vivo no puede pararse porque la ventana quede tapada o minimizada.
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns');
+app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -47,10 +47,12 @@ const ptz = new Ptz();
 
 /* ---------- Ajustes ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'ajustes.json');
+const noGpuFile = () => path.join(app.getPath('userData'), 'sin-grafica');
 const lastSessionFile = () => path.join(app.getPath('userData'), 'ultima-sesion.json');
 const defaults = () => ({
   height: 720, fps: 30, encoder: 'auto', streamKbps: 4500, recordKbps: 8000, audioKbps: 160,
   folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H', ndiOut: '', ndiName: 'Cabina Studio',
+  gpu: process.platform === 'darwin' ? 'integrada' : 'auto', memory: 'auto',
   control: { obs: false, vmix: false, lan: false, obsPort: 4455, vmixPort: 8088 }
 });
 
@@ -95,6 +97,8 @@ function saveSettings(input) {
     recordKbps: clamp(input.recordKbps, 1000, 60000, old.recordKbps),
     audioKbps: clamp(input.audioKbps, 64, 320, old.audioKbps),
     clipBuffer: [0, 60, 120, 300].includes(Number(input.clipBuffer)) ? Number(input.clipBuffer) : old.clipBuffer,
+    gpu: ['auto', 'integrada', 'dedicada'].includes(input.gpu) ? input.gpu : old.gpu,
+    memory: ['auto', 'ligera', 'normal'].includes(input.memory) ? input.memory : old.memory,
     recordFormat: ['H', 'V', 'HV'].includes(input.recordFormat) ? input.recordFormat : old.recordFormat,
     ndiOut: ['', 'H', 'V', 'HV'].includes(input.ndiOut) ? input.ndiOut : old.ndiOut,
     ndiName: String(input.ndiName || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 40) || old.ndiName,
@@ -195,6 +199,7 @@ function registerIpc() {
     if (!r.canceled) { s.folder = r.filePaths[0]; writeAtomic(settingsFile(), JSON.stringify(s, null, 2)); }
     return s.folder;
   });
+  handle('gpu', () => { const f = app.getGPUFeatureStatus(); return { canvas: f['2d_canvas'], decode: f.video_decode, light: started.light, gpu: started.gpu }; });
   handle('encoders', async () => (await probeEncoders()).map((id) => ({ id, label: ENCODERS[id].label })));
   handle('media:pick', async (kind, multi) => {
     const r = await dialog.showOpenDialog(win, {
@@ -214,12 +219,13 @@ function registerIpc() {
     if (!['record', 'recordV', 'stream', 'streamV', 'buffer'].includes(kind)) throw new Error('Salida desconocida');
     const vertical = kind.endsWith('V');
     const s = loadSettings();
-    const base = { encoder: await resolveEncoder(s.encoder), fps: s.fps, audioKbps: s.audioKbps };
+    const base = { encoder: await resolveEncoder(s.encoder), fps: s.fps, audioKbps: s.audioKbps, direct: opts?.direct === true && !kind.startsWith('stream') };
+    const label = base.direct ? 'tarjeta gráfica' : ENCODERS[base.encoder].label;
     if (kind === 'buffer') {
       if (outputs.active.has('buffer')) throw new Error('Esa salida ya está activa');
       clips.reset(s.clipBuffer);
       outputs.start(kind, { ...base, mode: 'buffer', videoKbps: s.recordKbps, dir: bufferDir() });
-      return { encoder: ENCODERS[base.encoder].label };
+      return { encoder: label };
     }
     if (kind.startsWith('record')) {
       fs.mkdirSync(s.folder, { recursive: true });
@@ -234,7 +240,7 @@ function registerIpc() {
       outputs.start(kind, { mode: 'stream', ...base, videoKbps: s.streamKbps, destinations });
     }
     if (blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
-    return { encoder: ENCODERS[base.encoder].label };
+    return { encoder: label };
   });
   ipcMain.on('output:chunk', (e, kind, buf) => {
     if (e.sender === win?.webContents) outputs.write(kind, Buffer.from(buf));
@@ -331,10 +337,15 @@ function registerIpc() {
   handle('session:last', () => { try { return readSession(lastSessionFile()); } catch { return null; } });
 
   handle('stats', async () => {
-    const cpu = app.getAppMetrics().reduce((a, m) => a + m.cpu.percentCPUUsage, 0);
+    const metrics = app.getAppMetrics();
+    const cpu = metrics.reduce((a, m) => a + m.cpu.percentCPUUsage, 0);
     let disk = null;
     try { const st = await fs.promises.statfs(path.dirname(loadSettings().folder)); disk = (st.bavail * st.bsize) / 1e9; } catch { /* unidad no disponible */ }
-    return { cpu: Math.round(cpu), ram: Math.round((1 - os.freemem() / os.totalmem()) * 100), disk };
+    // Memoria de Cabina en MB, y la del equipo sin contar la caché que el sistema devuelve al instante.
+    const own = metrics.reduce((a, m) => a + (m.memory.privateBytes || m.memory.workingSetSize), 0) / 1024;
+    const mem = process.getSystemMemoryInfo();
+    const free = Math.min(mem.total, mem.available || mem.free + (mem.fileBacked || 0) + (mem.purgeable || 0));
+    return { cpu: Math.round(cpu), own: Math.round(own), ram: Math.round((1 - free / mem.total) * 100), disk };
   });
 }
 async function startControl() {
@@ -404,6 +415,31 @@ function createWindow() {
   });
   win.loadURL(`${ORIGIN}/index.html`);
 }
+
+// Ajustes que Chromium solo lee al arrancar. El modo ligero reduce sus cachés de imágenes, que
+// con vídeo en movimiento llegan a cientos de MB sin aportar nada: cada fotograma se usa una vez.
+const started = { gpu: loadSettings().gpu, light: false };
+if (process.platform !== 'linux') app.commandLine.appendSwitch('ignore-gpu-blocklist');
+if (started.gpu === 'integrada') app.commandLine.appendSwitch('force_low_power_gpu');
+if (started.gpu === 'dedicada') app.commandLine.appendSwitch('force_high_performance_gpu');
+{
+  const m = loadSettings().memory;
+  started.light = m === 'ligera' || (m === 'auto' && os.totalmem() < 17.5 * 2 ** 30);
+  // Sin gráfica que componga, Chromium retiene hasta 512 MB de fotogramas ya usados y fija ese límite
+  // antes de ejecutar este archivo: hay que volver a abrir el programa con la opción puesta.
+  if (started.light && !app.commandLine.hasSwitch('enable-low-end-device-mode')) {
+    const allowed = process.env.CABINA_USER_DATA ? process.env.CABINA_REABRIR : app.isPackaged; // las pruebas siguen a un único proceso
+    if (allowed && fs.existsSync(noGpuFile())) {
+      app.relaunch({ args: [...process.argv.slice(1), '--enable-low-end-device-mode'] });
+      app.exit(0);
+    }
+    app.commandLine.appendSwitch('enable-low-end-device-mode');
+  }
+}
+app.on('gpu-info-update', () => {
+  const soft = /^(disabled|unavailable)/.test(app.getGPUFeatureStatus()['2d_canvas']);
+  try { if (soft) fs.writeFileSync(noGpuFile(), ''); else fs.rmSync(noGpuFile(), { force: true }); } catch { /* solo afecta al consumo */ }
+});
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

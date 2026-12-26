@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('cabina', {
   saveSettings: call('settings:save'),
   chooseFolder: call('settings:folder'),
   encoders: call('encoders'),
+  gpu: call('gpu'),
   pickMedia: call('media:pick'),
   screens: call('screens:list'),
   chooseScreen: call('screens:choose'),

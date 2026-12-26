@@ -3,7 +3,8 @@ import { Engine, LAYERS } from './engine.js';
 import { TRANSITIONS } from './transitions.js';
 import { DB_MIN, DB_MAX } from './audio.js';
 import { clock } from './sources.js';
-import { Capture } from './capture.js';
+import { Capture, hardwareH264 } from './capture.js';
+import { verticalDialog } from './lienzo-ui.js';
 import { icon } from './icons.js';
 import { PtzPanel } from './ptz-ui.js';
 import { clipsDialog } from './clips-ui.js';
@@ -230,7 +231,8 @@ setInterval(async () => {
   const st = desk ? await desk.stats().catch(() => null) : null;
   const now = performance.now(); const fps = Math.round(((engine.frames - lastFrames) * 1000) / (now - lastStat));
   lastFrames = engine.frames; lastStat = now;
-  $('stats').textContent = `${fps} fps${st ? `   CPU ${st.cpu}%   RAM ${st.ram}%${st.disk != null ? `   Libre ${st.disk.toFixed(0)} GB` : ''}` : ''}`;
+  $('stats').title = st ? `Cabina usa unos ${st.own} MB. Todos los programas juntos ocupan el ${st.ram}% de la memoria del equipo, sin contar la caché que el sistema libera cuando hace falta.` : '';
+  $('stats').textContent = `${fps} fps${st ? `   CPU ${st.cpu}%   Cabina ${(st.own / 1000).toFixed(1).replace('.', ',')} GB   Equipo ${st.ram}%${st.disk != null ? `   Libre ${st.disk.toFixed(0)} GB` : ''}` : ''}`;
 }, 2000);
 
 /* ---------- Grabar, emitir y repetición ---------- */
@@ -246,8 +248,12 @@ function showOutput(kind) {
 
 // El cuadro vertical solo se compone cuando alguien lo ve o lo usa.
 let verticalView = false;
+let editing = false;
 function syncVertical() {
-  engine.verticalOn = verticalView || !!(caps.recordV || caps.streamV) || engine.ndi.out.includes('V');
+  engine.vLocked = !!(caps.recordV || caps.streamV);
+  engine.sizeVertical();
+  engine.verticalOn = verticalView || editing || !!(caps.recordV || caps.streamV) || engine.ndi.out.includes('V');
+  $('v-edit').disabled = editing;
   $('vert').hidden = !engine.verticalOn; $('stage').classList.toggle('has-vert', engine.verticalOn);
   $('f-vert').classList.toggle('on', engine.verticalOn);
 }
@@ -259,10 +265,20 @@ const kindsFor = (kind) => {
   return k.length ? k : ['stream'];
 };
 
+// Grabación y clips: con codificador automático la gráfica codifica una sola vez. La emisión pasa
+// siempre por FFmpeg, que garantiza el caudal constante y el rango de color que piden las plataformas.
+async function directMode(kind) {
+  if (!desk || kind.startsWith('stream')) return false;
+  if (window.cabinaDirect !== undefined) return window.cabinaDirect; // pruebas
+  if (settings.encoder !== 'auto') return false;
+  const v = kind.endsWith('V');
+  return hardwareH264(v ? engine.vertical.width : engine.w, v ? engine.vertical.height : engine.h, engine.fps);
+}
 async function startOne(kind) {
-  const r = desk ? await desk.startOutput(kind, { name: $('s-name').value }) : null;
+  const direct = await directMode(kind);
+  const r = desk ? await desk.startOutput(kind, { name: $('s-name').value, direct }) : null;
   try {
-    caps[kind] = new Capture(kind.endsWith('V') ? engine.vstream : engine.stream, kind, kind.startsWith('stream') ? settings.streamKbps : settings.recordKbps, (m) => { toast(m, true); if (kind === 'buffer') stopOne(kind); else stopOutput(kind.replace('V', '')).then(() => showOutput(kind.replace('V', ''))); });
+    caps[kind] = new Capture(kind.endsWith('V') ? engine.vstream : engine.stream, kind, kind.startsWith('stream') ? settings.streamKbps : settings.recordKbps, (m) => { toast(m, true); if (kind === 'buffer') stopOne(kind); else stopOutput(kind.replace('V', '')).then(() => showOutput(kind.replace('V', ''))); }, direct);
   } catch (e) { if (desk) await desk.stopOutput(kind); throw e; }
   return r;
 }
@@ -278,7 +294,7 @@ async function stopOne(kind) {
 async function startOutput(kind) {
   if (kind === 'stream' && !desk) { toast('La emisión en vivo solo funciona en la aplicación de escritorio.', true); return; }
   const kinds = kindsFor(kind);
-  if (kinds.some((k) => k.endsWith('V'))) engine.verticalOn = true;
+  if (kinds.some((k) => k.endsWith('V'))) { engine.verticalOn = true; engine.vLocked = true; }
   let r;
   try { for (const k of kinds) r = await startOne(k); } catch (e) { await Promise.all(kinds.map(stopOne)); throw e; }
   since[kind] = Date.now();
@@ -296,6 +312,7 @@ async function toggleOutput(kind) {
   btnOf[kind].disabled = false;
   showOutput(kind);
 }
+$('v-edit').onclick = () => { editing = true; syncVertical(); verticalDialog(engine, () => { editing = false; syncVertical(); }); };
 $('f-rec').onclick = () => toggleOutput('record');
 $('f-live').onclick = () => (on('stream') ? confirmBox('¿Terminar la emisión?', 'Los espectadores dejarán de ver el programa.', 'Terminar', () => toggleOutput('stream')) : toggleOutput('stream'));
 $('f-vert').onclick = () => { if (caps.recordV || caps.streamV || engine.ndi.out.includes('V')) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };

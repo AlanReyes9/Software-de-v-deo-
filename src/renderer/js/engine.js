@@ -4,6 +4,7 @@ import { drawTransition, ease } from './transitions.js';
 import { Ads } from './ads.js';
 import { Ndi } from './ndi.js';
 import { drawPip, pipRect, baseHeight } from './pip.js';
+import { PROGRAM, cleanLayout, itemRect, layoutSize } from './lienzo.js';
 
 export const LAYERS = 4;
 
@@ -16,7 +17,9 @@ export class Engine extends EventTarget {
     this.vctx = preview.getContext('2d', { alpha: false });
     this.vertical = vertical; // salida 9:16, compuesta aparte a partir de las mismas entradas
     this.tctx = vertical.getContext('2d', { alpha: false });
-    this.verticalOn = false;
+    this.vOn = false;
+    this.layout = cleanLayout();
+    this.vset = new Set(); // entradas que se ven en el lienzo vertical por su cuenta
     this.va = document.createElement('canvas');
     this.vb = document.createElement('canvas');
     this.a = document.createElement('canvas');
@@ -38,12 +41,33 @@ export class Engine extends EventTarget {
 
   setup(height, fps) {
     this.h = height; this.w = Math.round((height * 16) / 9 / 2) * 2; this.fps = fps;
-    for (const c of [this.program, this.a, this.b]) { c.width = this.w; c.height = this.h; }
-    for (const c of [this.vertical, this.va, this.vb]) { c.width = this.h; c.height = this.w; }
+    this.program.width = this.w; this.program.height = this.h;
+    this.sizeVertical();
     this.preview.width = 960; this.preview.height = 540;
     if (!this.videoTrack) this.createTrack();
     this.timer.postMessage(fps);
   }
+
+  // El cuadro vertical solo ocupa memoria mientras se usa. Con una salida en marcha no cambia de tamaño.
+  sizeVertical() {
+    if (this.vLocked) return;
+    const [w, h] = this.vOn ? layoutSize(this.layout.format, this.h) : [2, 2];
+    if (this.vertical.width !== w || this.vertical.height !== h) { this.vertical.width = w; this.vertical.height = h; }
+  }
+  get verticalOn() { return this.vOn; }
+  set verticalOn(v) { if (this.vOn === v) return; this.vOn = v; this.sizeVertical(); this.syncVertical(); }
+  setLayout(d) { this.layout = cleanLayout(d); this.sizeVertical(); this.changed(); }
+  // Una lista colocada en el lienzo vertical se reproduce aunque no esté en el programa.
+  syncVertical() {
+    const old = this.vset;
+    const now = new Set(this.vOn ? this.layout.items.filter((i) => i.on && this.get(i.src)).map((i) => i.src) : []);
+    const fresh = [...now].filter((id) => !old.has(id) && this.airId !== id && !this.onOverlay(id));
+    this.vset = now;
+    for (const id of fresh) this.get(id).onAir();
+    for (const id of old) if (!now.has(id)) this.leave(id);
+  }
+  // Entradas que alguien está viendo o a punto de ver: las demás pueden soltar memoria.
+  needed(id) { return this.pvwId === id || this.pgmId === id || this.trans?.from === id || this.trans?.to === id || this.onOverlay(id) || this.ads.run?.list?.id === id || this.ads.run?.back?.id === id; }
 
   createTrack() {
     const make = (cv) => {
@@ -71,7 +95,7 @@ export class Engine extends EventTarget {
 
   get(id) { return this.sources.find((s) => s.id === id) || null; }
   get airId() { return this.trans ? this.trans.to : this.pgmId; }
-  changed() { this.dispatchEvent(new Event('change')); }
+  changed() { this.syncVertical(); this.dispatchEvent(new Event('change')); }
   notify(msg) { this.dispatchEvent(new CustomEvent('notify', { detail: msg })); }
 
   async add(cfg) {
@@ -94,6 +118,7 @@ export class Engine extends EventTarget {
     if (this.pgmId === id) this.pgmId = null;
     for (const l of this.layers) if (l.id === id) Object.assign(l, { id: null, on: false, level: 0 });
     this.pips = this.pips.filter((l) => l.id !== id);
+    this.layout.items = this.layout.items.filter((i) => i.src !== id);
     if (this.ads.listId === id) this.ads.listId = '';
     this.changed();
   }
@@ -109,7 +134,7 @@ export class Engine extends EventTarget {
   setPreview(id) { this.pvwId = id; this.changed(); }
 
   get overlays() { return [...this.pips, ...this.layers]; }
-  onOverlay(id) { return this.overlays.some((l) => l.on && l.id === id); }
+  onOverlay(id) { return this.vset.has(id) || this.overlays.some((l) => l.on && l.id === id); }
   enter(id) { if (!this.onOverlay(id)) this.get(id)?.onAir(); }
   leave(id) { if (this.pgmId !== id && this.trans?.to !== id && !this.onOverlay(id)) this.get(id)?.offAir(); }
 
@@ -144,19 +169,22 @@ export class Engine extends EventTarget {
   cancel() {
     const t = this.trans;
     if (!t) return;
-    this.trans = null;
+    this.trans = null; this.release();
     this.leave(t.to);
     this.ads.check();
     this.changed();
   }
   finish() {
     const t = this.trans;
-    this.trans = null;
+    this.trans = null; this.release();
     this.pgmId = t.to;
     if (this.pvwId === t.to) this.pvwId = t.from;
     if (t.from) this.leave(t.from);
     this.changed();
   }
+
+  // Los lienzos auxiliares solo existen durante la transición.
+  release() { for (const c of [this.a, this.b, this.va, this.vb]) c.width = c.height = 0; }
 
   toggleBlack() { this.black.on = !this.black.on; this.changed(); }
   toggleLayer(i, id) {
@@ -196,25 +224,28 @@ export class Engine extends EventTarget {
     return v;
   }
 
-  scene(ctx, id, w, h) {
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, w, h);
-    this.get(id)?.draw(ctx, w, h);
+  // fill: color de fondo, o null para dejar ver lo que hay debajo. box: encuadre propio del lienzo vertical.
+  scene(ctx, id, w, h, fill = '#000', box = null) {
+    if (fill) { ctx.fillStyle = fill; ctx.fillRect(0, 0, w, h); }
+    const s = this.get(id);
+    if (!s) return;
+    s.box = box;
+    try { s.draw(ctx, w, h); } finally { s.box = null; }
   }
 
-  drawLayers(ctx, w, h) {
-    for (const l of this.pips) if (l.level > 0) drawPip(ctx, this.get(l.id), w, h, ease(l.level));
-    for (const l of this.layers) {
+  drawLayers(ctx, w, h, pips = true, layers = true) {
+    if (pips) for (const l of this.pips) if (l.level > 0) drawPip(ctx, this.get(l.id), w, h, ease(l.level));
+    if (layers) for (const l of this.layers) {
       const s = l.level > 0 && this.get(l.id);
       if (!s) continue;
       ctx.save();
       ctx.globalAlpha = ease(l.level);
       if (s.layerPos !== 'completa') {
-        const tall = h > w;
+        const tall = h >= w;
         const k = Math.min(0.9, (s.layerSize / 100) * (tall ? 1.5 : 1)); const m = 0.03;
         const bh = baseHeight(w, h);
         const x = s.layerPos.includes('izq') ? w * m : w * (1 - k - m);
-        const y = s.layerPos.includes('sup') ? h * (tall ? 0.07 : m) : (tall ? h * 0.8 : h * (1 - m)) - bh * k;
+        const y = s.layerPos.includes('sup') ? h * (tall ? 0.07 : m) : (tall ? h * (this.layout.base / 100) : h * (1 - m)) - bh * k;
         ctx.translate(x, y); ctx.scale(k, k);
         s.draw(ctx, w, bh);
       } else s.draw(ctx, w, h);
@@ -222,15 +253,50 @@ export class Engine extends EventTarget {
     }
   }
 
-  compose(ctx, a, b, w, h) {
+  onProgram(ctx, a, b, w, h, fill, box) {
+    const t = this.trans;
+    if (!t) { this.scene(ctx, this.pgmId, w, h, fill, box); return; }
+    for (const [c, id] of [[a, t.from], [b, t.to]]) {
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else if (!fill) c.getContext('2d').clearRect(0, 0, w, h);
+      this.scene(c.getContext('2d'), id, w, h, fill, box);
+    }
+    drawTransition(ctx, t.type, a, b, t.manual ? t.p : ease(t.p), w, h);
+  }
+
+  compose(ctx, w, h) {
     ctx.globalAlpha = 1;
-    if (this.trans) {
-      const t = this.trans;
-      this.scene(a.getContext('2d'), t.from, w, h);
-      this.scene(b.getContext('2d'), t.to, w, h);
-      drawTransition(ctx, t.type, a, b, t.manual ? t.p : ease(t.p), w, h);
-    } else this.scene(ctx, this.pgmId, w, h);
+    this.onProgram(ctx, this.a, this.b, w, h);
     this.drawLayers(ctx, w, h);
+    this.drawBlack(ctx, w, h);
+  }
+
+  composeVertical(ctx, w, h) {
+    const { layout } = this;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = layout.color; ctx.fillRect(0, 0, w, h);
+    if (layout.back === 'desenfoque') {
+      this.soft ||= Object.assign(document.createElement('canvas'), { width: 36, height: 64 }).getContext('2d', { alpha: false });
+      this.scene(this.soft, this.airId, 36, 64, layout.color, { fit: 'llenar', zoom: 100, fx: 50, fy: 50 });
+      ctx.imageSmoothingQuality = 'high'; ctx.drawImage(this.soft.canvas, 0, 0, w, h); ctx.imageSmoothingQuality = 'low';
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, w, h);
+    }
+    let first = layout.back === 'color';
+    for (const i of layout.items) {
+      if (!i.on) continue;
+      const r = itemRect(i, w, h);
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, (Math.min(r.w, r.h) / 2) * (i.round / 100)); ctx.clip();
+      ctx.translate(r.x, r.y);
+      const fill = first ? layout.color : null;
+      if (i.src === PROGRAM) this.onProgram(ctx, this.va, this.vb, r.w, r.h, fill, i); else this.scene(ctx, i.src, r.w, r.h, fill, i);
+      ctx.restore();
+      first = false;
+    }
+    this.drawLayers(ctx, w, h, layout.pips, layout.layers);
+    this.drawBlack(ctx, w, h);
+  }
+
+  drawBlack(ctx, w, h) {
     if (this.black.level > 0) { ctx.globalAlpha = this.black.level; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; }
   }
 
@@ -255,15 +321,16 @@ export class Engine extends EventTarget {
     if (this.pips.some((l) => !l.on && l.level === 0)) this.pips = this.pips.filter((l) => l.on || l.level > 0);
     this.black.level = Math.max(0, Math.min(1, this.black.level + (this.black.on ? dt : -dt) / 0.8));
 
-    this.compose(ctx, this.a, this.b, w, h);
+    this.compose(ctx, w, h);
     this.emit(this.writer, this.program, now);
     if (this.verticalOn) {
-      this.compose(this.tctx, this.va, this.vb, h, w);
+      this.composeVertical(this.tctx, this.vertical.width, this.vertical.height);
       this.emit(this.vwriter, this.vertical, now);
       this.ndi.frame('V', this.vertical, now);
     }
     this.ndi.frame('H', this.program, now);
     if (this.back && this.frames % 2 === 0) this.back.ctx.drawImage(this.program, 0, 0, 640, 360);
+    for (const s of this.sources) s.idle?.(!this.needed(s.id), now);
     this.mixer.update((id) => this.air(id), this.black.level);
     this.frames += 1;
     if (this.frames % 2 === 0) this.scene(this.vctx, this.pvwId, 960, 540);
@@ -273,7 +340,7 @@ export class Engine extends EventTarget {
   toJSON() {
     return {
       app: 'cabina', version: 1, inputs: this.sources.map((s) => s.toJSON()), pvw: this.pvwId,
-      style: this.style, duration: this.duration, ads: this.ads.toJSON(), master: { db: this.mixer.master.db }
+      style: this.style, duration: this.duration, ads: this.ads.toJSON(), vertical: structuredClone(this.layout), master: { db: this.mixer.master.db }
     };
   }
   async restore(data) {
@@ -284,6 +351,7 @@ export class Engine extends EventTarget {
     this.pvwId = this.get(data.pvw) ? data.pvw : this.sources[0]?.id || null;
     this.style = data.style || 'mezclar';
     this.duration = data.duration || 700;
+    this.setLayout(data.vertical);
     Object.assign(this.ads, { armed: false, run: null, played: 0 }, data.ads);
     this.mixer.master.db = data.master?.db ?? 0;
     this.changed();
