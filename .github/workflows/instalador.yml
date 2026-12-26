@@ -4,7 +4,39 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  pruebas:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [windows-latest, macos-15-intel]
+        prueba: [run, nuevo, red]
+    name: ${{ matrix.prueba }} (${{ matrix.sistema }})
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 15
+    env:
+      SHOTS: ${{ github.workspace }}/capturas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: node -e "require('fs').mkdirSync('capturas',{recursive:true})"
+      - run: node test/e2e/${{ matrix.prueba }}.mjs
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-${{ matrix.prueba }}-${{ matrix.sistema }}
+          path: capturas
+          if-no-files-found: ignore
   instalador:
     strategy:
       fail-fast: false
@@ -39,18 +71,6 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm test
       - run: node -e "require('fs').mkdirSync('capturas',{recursive:true})"
-      - name: Prueba general
-        if: always()
-        timeout-minutes: 8
-        run: node test/e2e/run.mjs
-      - name: Prueba de vertical, clips y plugins
-        if: always()
-        timeout-minutes: 8
-        run: node test/e2e/nuevo.mjs
-      - name: Prueba de NDI, PTZ y videollamadas
-        if: always()
-        timeout-minutes: 8
-        run: node test/e2e/red.mjs
       - name: Crear instalador
         if: always()
         run: npm run dist -- ${{ matrix.opcion }}
