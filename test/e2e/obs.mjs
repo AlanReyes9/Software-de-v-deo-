@@ -81,6 +81,7 @@ try {
   }
 } catch (e) {
   await shot('fallo-obs');
+  console.error('Conexión:', await ev(() => { const s = cabinaEngine.sources[0]; return [s?.pc?.iceConnectionState, s?.error, ...Object.entries(s?.sdp || {}).flatMap(([k, v]) => [k, ...v.split('\r\n').filter((l) => /candidate|^m=|^c=/.test(l))])]; }).catch(() => ''));
   console.error(await ev(() => window.cabina.obsStatus()).catch(() => ''), 'Carpeta:', dir);
   const find = (d) => fs.readdirSync(d, { recursive: true }).filter((f) => /logs[\\/].*\.txt$/.test(f)).map((f) => path.join(d, f));
   try { for (const l of find(path.join(dir, 'datos/motor-obs'))) console.error(fs.readFileSync(l, 'utf8').slice(-6000)); } catch { /* sin registro */ }

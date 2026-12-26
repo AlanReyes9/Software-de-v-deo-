@@ -36,6 +36,6 @@ await page.click('#f-add'); await page.click('[data-type=lista]');
   await measure('vídeo 720p');
   await page.keyboard.press('Escape'); await page.click('#f-rec');
   await measure('vídeo 720p grabando');
-  console.log('Codificador:', await page.evaluate(async () => JSON.stringify(await navigator.mediaCapabilities.encodingInfo({ type: 'record', video: { contentType: 'video/x-matroska;codecs=avc1.42E01F', width: 1280, height: 720, bitrate: 12e6, framerate: 30 } }).then((i) => ({ fluido: i.smooth, eficiente: i.powerEfficient })).catch((e) => e.message))));
+  console.log('Codificador:', await page.evaluate(async () => JSON.stringify(await navigator.mediaCapabilities.encodingInfo({ type: 'webrtc', video: { contentType: 'video/H264', width: 1280, height: 720, bitrate: 12e6, framerate: 30 } }).then((i) => ({ fluido: i.smooth, eficiente: i.powerEfficient })).catch((e) => e.message))));
   await page.click('#f-rec', { force: true }); await page.waitForTimeout(2000);
 } finally { await app.close().catch(() => {}); }

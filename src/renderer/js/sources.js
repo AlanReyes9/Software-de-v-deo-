@@ -559,6 +559,7 @@ class Motor extends LiveSource {
     await pc.setRemoteDescription({ type: 'offer', sdp });
     await pc.setLocalDescription(await pc.createAnswer());
     if (pc.iceGatheringState !== 'complete') await new Promise((r) => { pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') r(); }); setTimeout(r, 2500); });
+    this.sdp = { offer: sdp, answer: pc.localDescription.sdp };
     return pc.localDescription.sdp;
   }
   stopStream() { super.stop(); }
