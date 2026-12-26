@@ -5,6 +5,9 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 ## Qué hace
 
 - **Entradas:** cámaras y capturadoras, micrófonos, pantalla o ventana, listas de vídeo y música, imágenes, rótulos (tercio inferior, versículo, cinta, reloj, cuenta atrás), color y plugins web.
+- **NDI:** recibe cámaras y programas NDI de la red, con sonido y luz de aviso, y envía el programa horizontal o vertical por NDI.
+- **Cámaras PTZ:** mando para mover, acercar, enfocar y 9 posiciones. VISCA por TCP y UDP, Sony (VISCA sobre IP), Panasonic AW y cámaras USB con PTZ.
+- **Videollamadas:** cada invitado entra con un enlace desde el navegador; ve el programa y oye todo menos su propia voz.
 - **Mezcla:** previa y programa, corte, fundido, mezclar, barrido, cubo, palanca, fundido a negro y 4 capas.
 - **PiP:** botón en cada entrada; posición, tamaño, forma, borde y sombra. Se arrastra sobre el programa.
 - **Vertical 9:16:** se compone a la vez que el horizontal, con encuadre propio por entrada. Se puede grabar y emitir en uno, otro o ambos.
@@ -21,13 +24,25 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 | Mandos que usan obs-websocket 5 (Stream Deck, Companion, Touch Portal) | Funciones principales |
 | Mandos que usan la API HTTP de vMix | Funciones principales |
 | Plugins instalables de OBS (`.dll`) | No: solo se ejecutan dentro de OBS. Usa la Cámara virtual de OBS como entrada |
-| Títulos GT de vMix, NDI, API TCP de vMix | No |
+| NDI | Sí, entrada y salida |
+| Títulos GT de vMix, API TCP de vMix | No |
 
 El control externo viene desactivado y, al activarlo, solo acepta este equipo salvo que se permita la red local.
 
 ## Instalar en Windows
 
 En GitHub: **Actions → Instalador → última ejecución → Artifacts → Cabina-Studio-Windows**. El instalador no está firmado, así que Windows mostrará un aviso de SmartScreen.
+
+## Instalar en Mac Intel
+
+Requiere macOS 13.5 (Ventura) o posterior. En **Artifacts → Cabina-Studio-Mac-Intel** está el `.dmg`: ábrelo y arrastra el programa a Aplicaciones.
+
+El programa no lleva firma de Apple. La primera vez macOS lo bloqueará: ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente**. Después permite cámara, micrófono y red local cuando lo pida. Para capturar la pantalla, actívalo en **Grabación de pantalla** y vuelve a abrirlo.
+
+## Videollamadas y NDI
+
+- Las llamadas son directas entre los dos equipos (WebRTC) y usan los servidores públicos de [VDO.Ninja](https://vdo.ninja) para encontrarse; necesitan internet y dependen de ese servicio. Quien tenga el enlace puede entrar. El enlace se guarda en el archivo de sesión.
+- NDI® es una marca registrada de Vizrt NDI AB ([ndi.video](https://ndi.video)). El programa incluye su biblioteca, con licencia propia: revísala antes de vender o redistribuir.
 
 ## Desarrollo
 
@@ -43,7 +58,7 @@ npm run dist        # crea el instalador
 
 | Carpeta | Contenido |
 |---|---|
-| `src/main` | Ventanas, FFmpeg, clips, plugins web, control externo |
+| `src/main` | Ventanas, FFmpeg, clips, plugins web, control externo, NDI (en un proceso aparte) y PTZ |
 | `src/renderer` | Interfaz, motor de mezcla, audio |
 
-FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. La tipografía Barlow usa licencia OFL.
+FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. El módulo de VDO.Ninja (`src/renderer/vendor`) usa licencia MPL 2.0. La tipografía Barlow usa licencia OFL.

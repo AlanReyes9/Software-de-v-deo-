@@ -1,4 +1,6 @@
 import { cleanPip } from './pip.js';
+import { Call, token } from './calls.js';
+import { cleanPtz } from './ptz-ui.js';
 
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 export const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -60,12 +62,13 @@ class Source {
     this.name = cfg.name || 'Entrada';
     this.fit = cfg.fit || 'ajustar';
     this.mirror = !!cfg.mirror;
-    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
+    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', ndi: 'llenar', llamada: 'llenar', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
     this.vFocus = cfg.vFocus ?? 50;
     this.layerPos = cfg.layerPos || 'completa';
     this.layerSize = cfg.layerSize || 30;
     this.pip = cleanPip(cfg.pip);
     this.audio = { db: 0, mute: false, afv: true, ...cfg.audio, solo: false };
+    if (cfg.type === 'camara' || cfg.type === 'ndi') this.ptz = cleanPtz(cfg.ptz);
     this.error = '';
     this.frozen = null;
   }
@@ -89,7 +92,7 @@ class Source {
   }
   base() {
     const { db, mute, afv } = this.audio;
-    return { id: this.id, type: this.type, name: this.name, fit: this.fit, mirror: this.mirror, vFit: this.vFit, vFocus: this.vFocus, layerPos: this.layerPos, layerSize: this.layerSize, pip: { ...this.pip }, audio: { db, mute, afv } };
+    return { id: this.id, type: this.type, name: this.name, fit: this.fit, mirror: this.mirror, vFit: this.vFit, vFocus: this.vFocus, layerPos: this.layerPos, layerSize: this.layerSize, pip: { ...this.pip }, audio: { db, mute, afv }, ...(this.ptz ? { ptz: structuredClone(this.ptz) } : {}) };
   }
   toJSON() { return this.base(); }
 }
@@ -129,6 +132,7 @@ class Camera extends LiveSource {
     const token = (this.token = {});
     const video = { width: { ideal: this.engine.w }, height: { ideal: this.engine.h }, frameRate: { ideal: this.engine.fps } };
     if (this.videoId) video.deviceId = { exact: this.videoId };
+    if (this.ptz.proto === 'usb') Object.assign(video, { pan: true, tilt: true, zoom: true });
     const out = new MediaStream();
     try {
       (await navigator.mediaDevices.getUserMedia({ video })).getTracks().forEach((t) => out.addTrack(t));
@@ -452,7 +456,88 @@ class Web extends Source {
   toJSON() { const { address, width, height, css, sound } = this; return { ...this.base(), address, width, height, css, sound }; }
 }
 
-const TYPES = { web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, color: Color };
+class NdiSource extends Source {
+  constructor(e, c) { super(e, c); this.source = c.source || ''; this.low = !!c.low; }
+  async start() {
+    this.close(); this.error = '';
+    const { mixer, ndi } = this.engine;
+    try {
+      await ndi.ensure();
+      await mixer.worklets();
+      if (this.dead) return;
+      this.node = new AudioWorkletNode(mixer.ctx, 'pcm-player', { numberOfInputs: 0, outputChannelCount: [2] });
+      mixer.add(this.id, this.node, this.audio);
+      this.request();
+    } catch (e) { this.error = String(e.message); }
+  }
+  request() { this.tallyKey = ''; if (this.source) this.engine.ndi.send({ t: 'open', id: this.id, name: this.source, low: this.low }); }
+  close() {
+    this.engine.ndi.send({ t: 'close', id: this.id });
+    this.node?.port.postMessage(null); this.node = null;
+    this.img?.close(); this.img = null; this.lost = false;
+  }
+  stop() { this.close(); super.stop(); }
+  video(m) {
+    if (this.dead) return;
+    this.img?.close();
+    this.img = new VideoFrame(m.data, { format: m.alpha ? 'RGBA' : 'RGBX', codedWidth: m.w, codedHeight: m.h, timestamp: 0 });
+    this.alpha = m.alpha;
+    this.ratio = m.aspect > 0 ? m.aspect : m.w / m.h;
+    if (this.lost) { this.lost = false; this.engine.changed(); }
+  }
+  pcm(m) { this.node?.port.postMessage(m, m.ch); }
+  get transparent() { return !!this.alpha; }
+  paint(ctx, w, h) {
+    if (this.img && !this.lost) place(ctx, this.img, this.img.codedHeight * this.ratio, this.img.codedHeight, w, h, this);
+    else card(ctx, w, h, this.name, this.lost ? 'Señal NDI perdida. Reconectando…' : 'Esperando la señal NDI…');
+  }
+  toJSON() { return { ...this.base(), source: this.source, low: this.low }; }
+}
+
+class Guest extends LiveSource {
+  constructor(e, c) {
+    super(e, c);
+    this.guestId = c.guestId || `cab_${token(16)}`; this.returnId = c.returnId || `ret_${token(16)}`; this.secret = c.secret || token(16);
+    this.status = '';
+  }
+  async start() {
+    this.end();
+    const { mixer } = this.engine;
+    this.back = new MediaStream([this.engine.returnTrack(), mixer.addReturn(this.id)]);
+    this.call = new Call({
+      guestId: this.guestId, returnId: this.returnId, secret: this.secret, returnStream: this.back,
+      onStream: (s) => {
+        if (this.dead) return;
+        super.stop();
+        if (this.ear) { this.ear.srcObject = null; this.ear = null; }
+        if (s) {
+          // Chromium solo entrega el sonido remoto si también lo consume un elemento.
+          if (!s.getVideoTracks().length) { this.ear = Object.assign(new Audio(), { muted: true, srcObject: s }); this.ear.play().catch(() => {}); }
+          this.attach(s);
+          s.getTracks().forEach((t) => { t.onended = null; }); // la reconexión la gestiona la llamada
+        }
+        this.engine.changed();
+      },
+      onState: (t) => { this.status = t; this.engine.changed(); }
+    });
+  }
+  renew() { this.guestId = `cab_${token(16)}`; this.returnId = `ret_${token(16)}`; this.secret = token(16); return this.start(); }
+  get connected() { return !!this.stream; }
+  end() {
+    this.call?.close(); this.call = null;
+    this.engine.mixer.removeReturn(this.id);
+    this.back?.getTracks().forEach((t) => t.stop()); this.back = null;
+    super.stop();
+  }
+  stop() { this.end(); }
+  paint(ctx, w, h) {
+    if (this.el) super.paint(ctx, w, h);
+    else card(ctx, w, h, this.name, this.stream ? 'Conectado sin cámara' : this.status || 'Esperando al invitado…');
+  }
+  toJSON() { const { guestId, returnId, secret } = this; return { ...this.base(), guestId, returnId, secret }; }
+}
+
+const TYPES = { ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, color: Color };
 export const createSource = (engine, cfg) => {
   if (!TYPES[cfg.type]) throw new Error(`Tipo de entrada desconocido: ${cfg.type}`);
   return new TYPES[cfg.type](engine, cfg);

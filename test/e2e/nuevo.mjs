@@ -51,7 +51,7 @@ try {
   await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19351/live');
   await page.fill('.dst input[type=password]', 'K');
   await page.locator('.dst select').nth(1).selectOption('V');
-  await page.locator('dialog select').filter({ hasText: 'Horizontal y vertical' }).selectOption('HV');
+  await page.getByLabel('Qué se graba').selectOption('HV');
   await page.click('#ok'); await until('ajustes', async () => !(await page.$eval('#dlg', (d) => d.open)));
 
   await pick('franjas.mp4'); await add('lista');

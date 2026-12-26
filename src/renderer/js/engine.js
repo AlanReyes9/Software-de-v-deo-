@@ -2,6 +2,7 @@ import { Mixer } from './audio.js';
 import { createSource } from './sources.js';
 import { drawTransition, ease } from './transitions.js';
 import { Ads } from './ads.js';
+import { Ndi } from './ndi.js';
 import { drawPip, pipRect, baseHeight } from './pip.js';
 
 export const LAYERS = 4;
@@ -28,6 +29,7 @@ export class Engine extends EventTarget {
     this.black = { on: false, level: 0 };
     this.style = 'mezclar'; this.duration = 700;
     this.ads = new Ads(this);
+    this.ndi = new Ndi(this);
     this.frames = 0; this.late = 0; this.cost = 0;
     this.timer = new Worker('/js/timer.js');
     this.timer.onmessage = () => this.tick();
@@ -55,6 +57,16 @@ export class Engine extends EventTarget {
     this.vwriter = vw;
     this.stream = new MediaStream([this.videoTrack, ...audio]);
     this.vstream = new MediaStream([vt, ...audio]);
+  }
+
+  // Copia pequeña del programa que ven los invitados de las videollamadas.
+  returnTrack() {
+    if (!this.back) {
+      const c = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+      this.back = { ctx: c.getContext('2d', { alpha: false }) };
+      this.back.track = c.captureStream(15).getVideoTracks()[0];
+    }
+    return this.back.track.clone();
   }
 
   get(id) { return this.sources.find((s) => s.id === id) || null; }
@@ -248,7 +260,10 @@ export class Engine extends EventTarget {
     if (this.verticalOn) {
       this.compose(this.tctx, this.va, this.vb, h, w);
       this.emit(this.vwriter, this.vertical, now);
+      this.ndi.frame('V', this.vertical, now);
     }
+    this.ndi.frame('H', this.program, now);
+    if (this.back && this.frames % 2 === 0) this.back.ctx.drawImage(this.program, 0, 0, 640, 360);
     this.mixer.update((id) => this.air(id), this.black.level);
     this.frames += 1;
     if (this.frames % 2 === 0) this.scene(this.vctx, this.pvwId, 960, 540);

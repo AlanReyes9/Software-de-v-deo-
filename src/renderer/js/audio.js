@@ -52,6 +52,31 @@ export class Mixer {
     this.meter = new Meter(c, this.black);
     this.master = { db: 0, mute: false, listen: false };
     this.channels = new Map();
+    this.returns = new Map();
+    this.silent = c.createGain(); this.silent.gain.value = 0;
+    this.silent.connect(c.destination);
+  }
+
+  worklets() { return (this.loading ??= this.ctx.audioWorklet.addModule('/js/pcm-worklet.js')); }
+
+  // Mezcla de programa sin el canal indicado: es lo que oye un invitado, para que no se escuche a sí mismo.
+  addReturn(id) {
+    this.removeReturn(id);
+    const c = this.ctx;
+    const input = c.createGain();
+    const limiter = new DynamicsCompressorNode(c, { threshold: -1, knee: 0, ratio: 20, attack: 0.002, release: 0.2 });
+    const dest = c.createMediaStreamDestination();
+    input.connect(limiter).connect(dest);
+    for (const [k, ch] of this.channels) if (k !== id) ch.gate.connect(input);
+    this.returns.set(id, { input, dest });
+    return dest.stream.getAudioTracks()[0];
+  }
+  removeReturn(id) {
+    const r = this.returns.get(id);
+    if (!r) return;
+    for (const [k, ch] of this.channels) if (k !== id) ch.gate.disconnect(r.input);
+    r.input.disconnect();
+    this.returns.delete(id);
   }
 
   add(id, node, state) {
@@ -65,6 +90,7 @@ export class Mixer {
     node.connect(fader);
     fader.connect(gate).connect(this.bus);
     fader.connect(pfl).connect(this.solo);
+    for (const [k, r] of this.returns) if (k !== id) gate.connect(r.input);
     this.channels.set(id, { node, fader, gate, pfl, state, meter: new Meter(c, fader) });
   }
 
@@ -87,7 +113,9 @@ export class Mixer {
       set(ch.pfl.gain, s.solo ? 1 : 0);
       if (s.solo) anySolo = true;
     }
-    set(this.fader.gain, this.master.mute ? 0 : dbToGain(this.master.db));
+    const level = this.master.mute ? 0 : dbToGain(this.master.db);
+    set(this.fader.gain, level);
+    for (const r of this.returns.values()) set(r.input.gain, level * (1 - black));
     set(this.black.gain, 1 - black);
     set(this.phones.gain, this.master.listen && !anySolo ? 1 : 0);
   }

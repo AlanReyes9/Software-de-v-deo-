@@ -1,4 +1,6 @@
 import { h, field, check, select, openDialog, toast, cleanError } from './dom.js';
+import { inviteLink } from './calls.js';
+import { PTZ_KINDS, PTZ_PORT } from './ptz-ui.js';
 import { TITLE_KINDS, VFITS } from './sources.js';
 import { PIP_SHAPES, PIP_DEFAULT, drawPip, pipMove, pipRect } from './pip.js';
 
@@ -28,6 +30,8 @@ export async function pickFiles(kind, multi) {
 
 const KINDS = [
   ['camara', 'Cámara', 'Webcam, capturadora HDMI o cámara virtual'],
+  ['llamada', 'Invitado por videollamada', 'Entra con un enlace desde su móvil o computadora, sin instalar nada'],
+  ['ndi', 'Fuente NDI', 'Cámaras y equipos NDI de la red local'],
   ['mic', 'Micrófono', 'Solo audio: micrófono, consola o línea'],
   ['pantalla', 'Pantalla o ventana', 'Presentaciones, navegador, videollamada'],
   ['lista', 'Vídeos y música', 'Uno o varios archivos en lista de reproducción'],
@@ -52,9 +56,58 @@ export function addDialog(engine) {
       editDialog(engine, s);
     } else if (type === 'pantalla') screenDialog(engine);
     else if (type === 'web') webDialog(engine);
+    else if (type === 'ndi') await ndiDialog(engine);
+    else if (type === 'llamada') callDialog(engine, await engine.add({ type, name: `Invitado ${engine.sources.filter((s) => s.type === 'llamada').length + 1}` }));
     else await liveDialog(engine, type);
   });
   const close = openDialog('Añadir entrada', h('div', { class: 'types' }, KINDS.map(([t, n, d]) => h('button', { 'data-type': t, onclick: () => pick(t) }, h('b', {}, n), h('small', {}, d)))), [h('button', { onclick: () => close() }, 'Cancelar')]);
+}
+
+const NDI_NOTE = 'NDI® es una marca registrada de Vizrt NDI AB. Más información en ndi.video';
+
+async function ndiDialog(engine, source) {
+  const list = h('div', { class: 'items', id: 'ndi-list' });
+  const cfg = { low: !!source?.low }; let shown = null;
+  const use = (name) => run(async () => {
+    close();
+    if (source) { Object.assign(source, { source: name, low: cfg.low }); await source.start(); engine.changed(); } else await engine.add({ type: 'ndi', name: name.replace(/^.*\((.*)\)$/, '$1') || name, source: name, low: cfg.low });
+  });
+  const draw = (names) => {
+    const key = names.join('\n');
+    if (key === shown) return;
+    shown = key;
+    list.replaceChildren(...(names.length ? names.map((n) => h('div', {}, h('span', {}, n), h('button', { class: 'accent', onclick: use(n) }, 'Usar'))) : [h('div', {}, h('span', {}, 'Buscando fuentes en la red…'))]));
+  };
+  draw([]);
+  const close = openDialog(source ? 'Cambiar fuente NDI' : 'Añadir fuente NDI', [
+    h('p', { class: 'note' }, 'Las cámaras y programas NDI de tu red aparecen aquí solos. Si falta alguno, comprueba que esté en la misma red y que el cortafuegos permita Cabina Studio.'),
+    list, check('Usar la versión de baja resolución (ahorra red y procesador)', cfg.low, (v) => { cfg.low = v; }), h('p', { class: 'note' }, NDI_NOTE)
+  ], [h('button', { onclick: () => close() }, 'Cancelar')]);
+  const look = async () => {
+    try { while (list.isConnected && list.closest('dialog').open) { const names = await engine.ndi.sources(); draw(names); await new Promise((r) => { setTimeout(r, 1000); }); } } catch (e) { if (list.isConnected) list.replaceChildren(h('div', {}, h('span', {}, cleanError(e)))); }
+  };
+  look();
+}
+
+export function callDialog(engine, s) {
+  const link = h('input', { readOnly: true, id: 'call-link', onfocus: () => link.select() });
+  const state = h('p', { class: 'note' });
+  const show = () => { link.value = inviteLink(s); };
+  show();
+  const timer = setInterval(() => {
+    if (!link.isConnected) { clearInterval(timer); return; }
+    state.textContent = s.connected ? 'El invitado está conectado.' : s.status || 'Esperando a que el invitado abra el enlace.';
+  }, 300);
+  const close = openDialog(`Invitado «${s.name}»`, [
+    h('p', { class: 'note' }, 'Envía este enlace al invitado. Lo abre en Chrome, Edge o Safari, permite cámara y micrófono y pulsa para empezar. Verá el programa en su pantalla y oirá todo menos su propia voz.'),
+    field('Enlace del invitado', link),
+    h('div', { class: 'two' },
+      h('button', { class: 'accent', id: 'call-copy', onclick: run(async () => { await navigator.clipboard.writeText(link.value); toast('Enlace copiado'); }) }, 'Copiar enlace'),
+      h('button', { onclick: run(async () => { await s.renew(); show(); toast('El enlace anterior ya no sirve'); }) }, 'Crear otro enlace')),
+    field('Nombre', h('input', { value: s.name, maxLength: 60, oninput: (e) => { s.name = e.target.value; show(); engine.changed(); } })),
+    state,
+    h('p', { class: 'note' }, 'Usa un enlace distinto para cada invitado y recomiéndale audífonos. La llamada va directa entre los dos equipos y usa el servicio gratuito VDO.Ninja para conectarlos, así que necesita internet. Quien tenga el enlace puede entrar: no lo publiques.')
+  ], [h('button', { class: 'accent', onclick: () => close() }, 'Listo')]);
 }
 
 // Alta de plugins web. Con transparencia se usan sobre el programa, en una capa.
@@ -124,7 +177,7 @@ async function screenDialog(engine, source) {
   if (!list.length) { toast('No hay pantallas disponibles', true); return; }
   let sel = list[0]; let audio = false;
   const grid = h('div', { class: 'screens' }, list.map((s) => h('button', { class: s === sel ? 'on' : '', onclick: (e) => { sel = s; grid.querySelector('.on')?.classList.remove('on'); e.currentTarget.classList.add('on'); } }, h('img', { src: s.thumb, alt: '' }), s.name)));
-  const close = openDialog('Capturar pantalla o ventana', [grid, check('Incluir el sonido del equipo (Windows; usa audífonos para evitar eco)', false, (v) => { audio = v; })], [
+  const close = openDialog('Capturar pantalla o ventana', [grid, check('Incluir el sonido del equipo (Windows y macOS 14.2 o posterior; usa audífonos para evitar eco)', false, (v) => { audio = v; })], [
     h('button', { onclick: () => close() }, 'Cancelar'),
     h('button', { class: 'accent', id: 'ok', onclick: run(async () => { close(); await desk.chooseScreen(sel.id, audio); await use(sel.name, audio); }) }, 'Usar')
   ]);
@@ -142,6 +195,20 @@ export async function editDialog(engine, s) {
     if (s.type === 'camara') body.push(field('Cámara', select(known(dev.video, s.videoId), s.videoId, (v) => { s.videoId = v; s.start().then(touch); })));
     body.push(field('Micrófono', select(known(s.type === 'camara' ? [['', 'Sin audio'], ...dev.audio] : dev.audio, s.audioId), s.audioId, (v) => { s.audioId = v; s.start().then(touch); })));
     body.push(h('button', { onclick: () => s.start().then(touch) }, 'Volver a conectar'));
+  }
+  if (s.type === 'llamada') body.push(h('button', { onclick: () => callDialog(engine, s) }, 'Ver enlace del invitado'));
+  if (s.type === 'ndi') body.push(field('Fuente NDI', h('input', { value: s.source, readOnly: true })), h('button', { onclick: run(() => ndiDialog(engine, s)) }, 'Cambiar fuente o calidad'));
+  if (s.ptz) {
+    const p = s.ptz; const net = h('div', { class: 'two' });
+    const fill = () => net.replaceChildren(...(!p.proto || p.proto === 'usb' ? [] : [
+      field('Dirección IP de la cámara', h('input', { value: p.host, placeholder: '192.168.1.50', id: 'ptz-host', oninput: (e) => { p.host = e.target.value.trim(); touch(); } })),
+      field('Puerto', h('input', { type: 'number', min: 1, max: 65535, value: p.port || PTZ_PORT[p.proto], id: 'ptz-port', oninput: (e) => { p.port = Number(e.target.value) || 0; touch(); } }))]));
+    fill();
+    body.push(field('Control PTZ (mover y acercar la cámara)', Object.assign(select(PTZ_KINDS.filter(([k]) => k !== 'usb' || s.type === 'camara'), p.proto, (v) => {
+      const usb = p.proto === 'usb' || v === 'usb';
+      p.proto = v; p.port = 0; fill(); touch();
+      if (usb) s.start().then(touch);
+    }), { id: 'ptz-proto' })), net);
   }
   if (s.type === 'pantalla') body.push(h('button', { onclick: run(() => screenDialog(engine, s)) }, 'Elegir otra pantalla o ventana'));
   if (s.type === 'imagen') body.push(h('button', { onclick: run(async () => { const [f] = await pickFiles('image', false); if (f) { s.path = f.path; s.url = f.url || `/media?f=${encodeURIComponent(f.path)}`; await s.start(); touch(); } }) }, 'Cambiar imagen'));
@@ -302,6 +369,11 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
     h('div', { class: 'two' },
       field('Qué se graba', select([['H', 'Horizontal'], ['V', 'Vertical'], ['HV', 'Horizontal y vertical']], s.recordFormat, (v) => { s.recordFormat = v; })),
       field('Repetición para clips', select([['0', 'Desactivada'], ['60', 'Último minuto'], ['120', 'Últimos 2 minutos'], ['300', 'Últimos 5 minutos']], String(s.clipBuffer), (v) => { s.clipBuffer = Number(v); }))),
+    h('h3', {}, 'Salida NDI'),
+    h('div', { class: 'two' },
+      field('Enviar el programa por la red', Object.assign(select([['', 'Desactivada'], ['H', 'Horizontal'], ['V', 'Vertical'], ['HV', 'Horizontal y vertical']], s.ndiOut || '', (v) => { s.ndiOut = v; }), { disabled: !desk, id: 'ndi-out' })),
+      field('Nombre en la red', h('input', { value: s.ndiName || '', maxLength: 40, id: 'ndi-name', oninput: (e) => { s.ndiName = e.target.value; } }))),
+    h('p', { class: 'note' }, `Otros equipos de tu red podrán ver el programa con OBS, vMix o NDI Tools. ${NDI_NOTE}`),
     h('h3', {}, 'Destinos en vivo'),
     !desk && h('p', { class: 'note' }, 'La emisión en vivo solo funciona en la aplicación de escritorio.'),
     desk && !s.canEncrypt && h('p', { class: 'note' }, 'Este equipo no puede cifrar claves: tendrás que escribirlas en cada sesión.'),

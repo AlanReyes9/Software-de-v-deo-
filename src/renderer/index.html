@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline'; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' wss://*.vdo.ninja https://*.vdo.ninja">
 <title>Cabina Studio</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -37,6 +37,7 @@
   </section>
   <section id="lower">
     <div id="left"><div id="tabline"><nav id="tabs"></nav><span class="grow"></span><div id="ads"></div></div><div id="tiles"></div></div>
+    <aside id="ptz" hidden></aside>
     <aside id="mixer"><div id="strips"></div></aside>
   </section>
 </main>
@@ -46,7 +47,7 @@
   <button id="f-rec"></button><button id="f-live"></button>
   <div class="join"><button id="f-clip"></button><select id="f-clip-s" aria-label="Duración del clip"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option></select><button id="f-clips">Ver clips</button></div>
   <span class="sep"></span>
-  <button id="f-vert"></button><button id="f-auto"></button><button id="f-mixer"></button>
+  <button id="f-vert"></button><button id="f-auto"></button><button id="f-ptz"></button><button id="f-mixer"></button>
   <span id="dests"></span><span class="grow"></span><span id="stats"></span>
 </footer>
 <div id="toasts" role="status" aria-live="polite"></div>

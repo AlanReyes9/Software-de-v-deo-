@@ -1,7 +1,7 @@
 {
   "name": "cabina-studio",
   "productName": "Cabina Studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Mezclador de vídeo en vivo, emisión y grabación para escritorio",
   "main": "src/main/main.js",
   "type": "module",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit/*.test.js",
-    "test:e2e": "node test/e2e/run.mjs && node test/e2e/nuevo.mjs",
+    "test:e2e": "node test/e2e/run.mjs && node test/e2e/nuevo.mjs && node test/e2e/red.mjs",
     "dist": "electron-builder --publish never"
   },
   "build": {
@@ -20,7 +20,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "node_modules/ffmpeg-static/**/*"
+      "node_modules/ffmpeg-static/**/*",
+      "node_modules/@grandi/**/*"
     ],
     "directories": {
       "output": "dist"
@@ -37,9 +38,27 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
-      "category": "public.app-category.video"
+      "category": "public.app-category.video",
+      "artifactName": "Cabina-Studio-Mac-Intel-${version}.${ext}",
+      "minimumSystemVersion": "13.5",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSCameraUsageDescription": "Cabina Studio usa tus cámaras como entradas del programa.",
+        "NSMicrophoneUsageDescription": "Cabina Studio usa tus micrófonos como entradas de audio del programa.",
+        "NSAudioCaptureUsageDescription": "Cabina Studio puede incluir el sonido del equipo al capturar la pantalla.",
+        "NSLocalNetworkUsageDescription": "Cabina Studio busca fuentes NDI y controla cámaras PTZ de tu red local.",
+        "NSBonjourServices": [
+          "_ndi._tcp"
+        ]
+      }
     },
     "linux": {
       "target": [
@@ -55,6 +74,7 @@
   },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",
+    "grandi": "^2.0.2",
     "ws": "^8.23.4"
   }
 }

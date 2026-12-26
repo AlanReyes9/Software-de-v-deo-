@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 
+// El puerto de NDI se entrega tal cual a la página: por él viajan imagen y sonido.
+ipcRenderer.on('ndi:port', (e) => window.postMessage('ndi-port', window.location.origin, e.ports));
+
 contextBridge.exposeInMainWorld('cabina', {
   getSettings: call('settings:get'),
   saveSettings: call('settings:save'),
@@ -24,6 +27,8 @@ contextBridge.exposeInMainWorld('cabina', {
   webPick: call('web:pick'),
   onWebFrame: (fn) => ipcRenderer.on('web:frame', (_e, ...a) => fn(...a)),
   onWebState: (fn) => ipcRenderer.on('web:state', (_e, ...a) => fn(...a)),
+  ndiStart: call('ndi:start'),
+  ptz: call('ptz'),
   sendState: (s) => ipcRenderer.send('control:state', s),
   onCommand: (fn) => ipcRenderer.on('control:command', (_e, c) => fn(c)),
   onNotice: (fn) => ipcRenderer.on('notice', (_e, m) => fn(m)),

@@ -5,9 +5,26 @@ on:
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  instalador:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sistema: Windows
+            runner: windows-latest
+            opcion: --win
+            archivo: dist/*.exe
+            app: dist/win-unpacked/Cabina Studio.exe
+          - sistema: Mac-Intel
+            runner: macos-15-intel
+            opcion: --mac --x64
+            archivo: dist/*.dmg
+            app: dist/mac/Cabina Studio.app/Contents/MacOS/Cabina Studio
+    name: ${{ matrix.sistema }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      SHOTS: ${{ github.workspace }}/capturas
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,22 +34,42 @@ jobs:
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm test
-      - run: npm run test:e2e
-        env:
-          SHOTS: ${{ github.workspace }}/capturas
-      - uses: actions/upload-artifact@v4
+      - run: node -e "require('fs').mkdirSync('capturas',{recursive:true})"
+      - name: Prueba general
         if: always()
-        with:
-          name: capturas-windows
-          path: capturas
-          if-no-files-found: ignore
-      - run: npm run dist -- --win
+        run: node test/e2e/run.mjs
+      - name: Prueba de vertical, clips y plugins
+        if: always()
+        run: node test/e2e/nuevo.mjs
+      - name: Prueba de NDI, PTZ y videollamadas
+        if: always()
+        run: node test/e2e/red.mjs
+      - name: Crear instalador
+        if: always()
+        run: npm run dist -- ${{ matrix.opcion }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Prueba del programa empaquetado
         if: always()
+        run: node test/e2e/red.mjs ndi
+        env:
+          CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
+      # Depende de un servicio externo: se informa, pero no bloquea el instalador.
+      - name: Videollamada real con VDO.Ninja
+        if: always()
+        continue-on-error: true
+        run: node test/e2e/red.mjs llamada
+        env:
+          LLAMADA_REAL: '1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Cabina-Studio-Windows
-          path: dist/*.exe
+          name: capturas-${{ matrix.sistema }}
+          path: capturas
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Cabina-Studio-${{ matrix.sistema }}
+          path: ${{ matrix.archivo }}
           if-no-files-found: error

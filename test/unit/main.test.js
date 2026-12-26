@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { visca, panasonic, checkTarget } from '../../src/main/ptz.js';
 import { obsRequest, obsAuth, vmixFunction, vmixXml, trustedRequest } from '../../src/main/control.js';
 import { clipArgs, buildUrl, redact, recordArgs, relayArgs, safeFileName, stamp } from '../../src/main/ffmpeg-args.js';
 import { parseRange, allowMedia } from '../../src/main/files.js';
@@ -130,4 +131,20 @@ test('exportar clips valida el rango y el formato', () => {
 test('PiP en vertical: mantiene 16:9 y cabe', () => {
   const r = pipRect(cleanPip({ size: 80 }), 720, 1280);
   assert.ok(Math.abs(r.w / r.h - 16 / 9) < 1e-9 && r.x >= 0 && r.x + r.w <= 720);
+});
+test('VISCA: direcciones, velocidades y parada', () => {
+  const x = (a, b) => visca(a, b).toString('hex');
+  assert.equal(x('move', { pan: 1, tilt: 1 }), '8101060118140201ff'); // derecha y arriba, a tope
+  assert.equal(x('move', { pan: -0.5, tilt: 0 }), '810106010c010103ff');
+  assert.equal(x('move', { pan: 0, tilt: 0 }), '8101060101010303ff');
+  assert.equal(x('zoom', { zoom: 1 }), '8101040727ff'); assert.equal(x('zoom', { zoom: 0 }), '8101040700ff');
+  assert.equal(x('recall', { preset: 3 }), '8101043f0203ff'); assert.equal(x('store', { preset: 3 }), '8101043f0103ff');
+  assert.throws(() => visca('otra'));
+});
+test('Panasonic AW y validación del destino', () => {
+  assert.equal(panasonic('move', { pan: -1, tilt: 1 }), '#PTS0199'); assert.equal(panasonic('move', {}), '#PTS5050');
+  assert.equal(panasonic('recall', { preset: 7 }), '#R07');
+  assert.deepEqual(checkTarget({ proto: 'visca-tcp', host: ' 10.0.0.5 ' }), { proto: 'visca-tcp', host: '10.0.0.5', port: 5678 });
+  for (const host of ['', 'a/b', 'a@b', 'x:80', '../']) assert.throws(() => checkTarget({ proto: 'panasonic', host }));
+  assert.throws(() => checkTarget({ proto: 'ftp', host: 'a' })); assert.throws(() => checkTarget({ proto: 'sony', host: 'a', port: 70000 }));
 });

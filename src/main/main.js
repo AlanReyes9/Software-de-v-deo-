@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session, desktopCapturer, safeStorage, screen, shell, systemPreferences, Menu, powerSaveBlocker } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, desktopCapturer, safeStorage, screen, shell, systemPreferences, Menu, powerSaveBlocker, utilityProcess, MessageChannelMain } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { serve, allowMedia, IMAGE_EXT, MEDIA_EXT } from './files.js';
 import { Clips } from './clips.js';
 import { WebSources } from './web-sources.js';
 import { Control } from './control.js';
+import { Ptz, PROTOCOLS } from './ptz.js';
 import crypto from 'node:crypto';
 import { ENCODERS, buildUrl, safeFileName, stamp } from './ffmpeg-args.js';
 
@@ -40,13 +41,14 @@ let clips = null;
 const toUi = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
 const web = new WebSources(path.join(here, 'web-preload.cjs'), toUi);
 const control = new Control();
+const ptz = new Ptz();
 
 /* ---------- Ajustes ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'ajustes.json');
 const lastSessionFile = () => path.join(app.getPath('userData'), 'ultima-sesion.json');
 const defaults = () => ({
   height: 720, fps: 30, encoder: 'auto', streamKbps: 4500, recordKbps: 8000, audioKbps: 160,
-  folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H',
+  folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H', ndiOut: '', ndiName: 'Cabina Studio',
   control: { obs: false, vmix: false, lan: false, obsPort: 4455, vmixPort: 8088 }
 });
 
@@ -92,6 +94,8 @@ function saveSettings(input) {
     audioKbps: clamp(input.audioKbps, 64, 320, old.audioKbps),
     clipBuffer: [0, 60, 120, 300].includes(Number(input.clipBuffer)) ? Number(input.clipBuffer) : old.clipBuffer,
     recordFormat: ['H', 'V', 'HV'].includes(input.recordFormat) ? input.recordFormat : old.recordFormat,
+    ndiOut: ['', 'H', 'V', 'HV'].includes(input.ndiOut) ? input.ndiOut : old.ndiOut,
+    ndiName: String(input.ndiName || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 40) || old.ndiName,
     control: {
       obs: !!input.control?.obs, vmix: !!input.control?.vmix, lan: !!input.control?.lan,
       obsPort: clamp(input.control?.obsPort, 1024, 65535, 4455), vmixPort: clamp(input.control?.vmixPort, 1024, 65535, 8088)
@@ -148,6 +152,25 @@ function readSession(file) {
 }
 const sessionFilter = [{ name: 'Sesión de Cabina Studio', extensions: ['cabina'] }];
 
+/* ---------- NDI ---------- */
+let ndi = null;
+let ndiFalls = [];
+function startNdi() {
+  ndi?.kill();
+  const child = (ndi = utilityProcess.fork(path.join(here, 'ndi-worker.js'), [], { serviceName: 'Cabina NDI' }));
+  const { port1, port2 } = new MessageChannelMain();
+  child.postMessage('port', [port1]);
+  win.webContents.postMessage('ndi:port', null, [port2]);
+  child.on('exit', () => {
+    if (ndi !== child) return; // cierre pedido por nosotros
+    ndi = null;
+    if (quitting) return;
+    ndiFalls = [...ndiFalls.filter((t) => Date.now() - t < 60000), Date.now()];
+    if (ndiFalls.length > 3) toUi('notice', 'NDI falla repetidamente y se ha detenido. El resto del programa sigue funcionando.');
+    else { toUi('notice', 'NDI se cerró inesperadamente. Reconectando…'); setTimeout(() => { if (!ndi && !quitting) startNdi(); }, 1000); }
+  });
+}
+
 /* ---------- IPC ---------- */
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
@@ -179,7 +202,8 @@ function registerIpc() {
     return r.canceled ? [] : r.filePaths.filter(allowMedia).map((p) => ({ path: p, name: path.basename(p, path.extname(p)) }));
   });
   handle('screens:list', async () => {
-    const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
+    const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } }).catch(() => []);
+    if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted') throw new Error('Permite Cabina Studio en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla, y vuelve a abrir el programa');
     return list.map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
   });
   handle('screens:choose', (id, audio) => { chosenScreen = { id: String(id), audio: !!audio }; });
@@ -237,6 +261,11 @@ function registerIpc() {
   handle('web:pick', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Plugin web', extensions: ['html', 'htm'] }] });
     return r.canceled ? null : r.filePaths[0];
+  });
+  handle('ndi:start', () => { ndiFalls = []; startNdi(); });
+  handle('ptz', (cfg, action, args) => {
+    if (!PROTOCOLS[cfg?.proto]) throw new Error('Protocolo PTZ desconocido');
+    return ptz.send(cfg, String(action), args || {});
   });
   ipcMain.handle('web:obs', (e) => {
     if (!web.owns(e.sender)) throw new Error('Origen no autorizado');
@@ -349,7 +378,8 @@ function createWindow() {
       if (r === 0) return;
     }
     quitting = true;
-    web.closeAll();
+    web.closeAll(); ptz.close();
+    const n = ndi; ndi = null; n?.kill();
     Promise.all([outputs.stopAll(), control.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
   });
   win.loadURL(`${ORIGIN}/index.html`);
@@ -360,13 +390,13 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(async () => {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
-    else for (const m of ['camera', 'microphone']) await systemPreferences.askForMediaAccess(m).catch(() => {});
     clips = new Clips(ffmpegPath, bufferDir(), () => loadSettings().folder);
     web.setup();
     setupSession();
     registerIpc();
     probeEncoders();
     createWindow();
+    if (process.platform === 'darwin') for (const m of ['camera', 'microphone']) await systemPreferences.askForMediaAccess(m).catch(() => {});
   });
   app.on('window-all-closed', () => app.quit());
 }

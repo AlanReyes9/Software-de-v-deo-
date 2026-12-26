@@ -5,6 +5,7 @@ import { DB_MIN, DB_MAX } from './audio.js';
 import { clock } from './sources.js';
 import { Capture } from './capture.js';
 import { icon } from './icons.js';
+import { PtzPanel } from './ptz-ui.js';
 import { clipsDialog } from './clips-ui.js';
 import { addDialog, editDialog, settingsDialog, pipDialog, pluginsDialog, dragPip } from './dialogs.js';
 
@@ -37,7 +38,7 @@ $('center').append(
 $('clocks').append(clk.now, h('span', { class: 'lamp', id: 'l-rec' }, 'Grabando', clk.rec), h('span', { class: 'lamp', id: 'l-live' }, 'En vivo', clk.live));
 
 const setLabel = (el, ic, text) => el.replaceChildren(...[ic && icon(ic), text].filter(Boolean));
-setLabel($('f-add'), 'plus', 'Añadir entrada'); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Auto TV'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
+setLabel($('f-add'), 'plus', 'Añadir entrada'); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Auto TV'); setLabel($('f-ptz'), 'ptz', 'PTZ'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
 for (const [id, ic, title, text] of [['b-out', 'screen', 'Abrir el programa en otra pantalla o proyector'], ['b-photo', 'photo', 'Guardar una foto del programa'], ['b-folder', 'folder', 'Abrir la carpeta de grabaciones'], ['b-help', 'keys', 'Atajos de teclado'], ['b-plugins', 'plugin', 'Plugins de OBS y vMix', 'Plugins'], ['b-settings', 'gear', 'Ajustes', 'Ajustes']]) {
   $('tools').append(h('button', { id, title, 'aria-label': title }, icon(ic), text));
 }
@@ -83,8 +84,8 @@ const adInfo = h('span', { class: 'count' });
 $('ads').append(h('b', {}, 'Publicidad'), adList, adCount, 'anuncios', h('div', { class: 'join' }, adArm, adNow), adInfo, h('label', { class: 'auto-only' }, 'cada', adEvery, 'temas'));
 
 /* ---------- Entradas ---------- */
-const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['rotulo', 'Rótulos'], ['pantalla', 'Pantalla'], ['web', 'Plugins']];
-const TAB_OF = { imagen: 'lista', color: 'lista' };
+const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['rotulo', 'Rótulos'], ['pantalla', 'Pantalla'], ['web', 'Plugins']];
+const TAB_OF = { ndi: 'camara', imagen: 'lista', color: 'lista' };
 $('tabs').append(...TABS.map(([k, n]) => h('button', { 'data-tab': k, onclick: () => { filter = k; render(); } }, n)));
 
 const tiles = new Map();
@@ -163,6 +164,9 @@ function arrange(root, wanted) {
 }
 const emptyMsg = h('div', { class: 'empty' }, h('h2', {}, 'Empieza añadiendo una entrada'), h('p', {}, 'Cámaras, micrófonos, vídeos, pantalla, imágenes o rótulos.'), h('button', { class: 'accent', onclick: () => addDialog(engine) }, '+ Añadir entrada'));
 
+const ptzPanel = new PtzPanel($('ptz'), engine, (s) => editDialog(engine, s));
+$('f-ptz').onclick = () => { ptzPanel.toggle(); $('f-ptz').classList.toggle('on', !$('ptz').hidden); };
+
 let queued = false;
 let dirtyFlag = false;
 const dirty = () => { dirtyFlag = true; };
@@ -189,6 +193,7 @@ function render() {
   document.querySelectorAll('[data-tr]').forEach((b) => b.classList.toggle('sel', b.dataset.tr === engine.style));
   styleSel.value = engine.style; durSel.value = engine.duration;
   ftb.classList.toggle('on', engine.black.on);
+  ptzPanel.sync(); engine.ndi.tally();
   const { ads } = engine;
   adList.replaceChildren(h('option', { value: '' }, 'Elegir lista…'), ...engine.sources.filter((s) => s.type === 'lista').map((s) => h('option', { value: s.id }, s.name)));
   adList.value = ads.listId;
@@ -242,7 +247,7 @@ function showOutput(kind) {
 // El cuadro vertical solo se compone cuando alguien lo ve o lo usa.
 let verticalView = false;
 function syncVertical() {
-  engine.verticalOn = verticalView || !!(caps.recordV || caps.streamV);
+  engine.verticalOn = verticalView || !!(caps.recordV || caps.streamV) || engine.ndi.out.includes('V');
   $('vert').hidden = !engine.verticalOn; $('stage').classList.toggle('has-vert', engine.verticalOn);
   $('f-vert').classList.toggle('on', engine.verticalOn);
 }
@@ -293,7 +298,7 @@ async function toggleOutput(kind) {
 }
 $('f-rec').onclick = () => toggleOutput('record');
 $('f-live').onclick = () => (on('stream') ? confirmBox('¿Terminar la emisión?', 'Los espectadores dejarán de ver el programa.', 'Terminar', () => toggleOutput('stream')) : toggleOutput('stream'));
-$('f-vert').onclick = () => { if (caps.recordV || caps.streamV) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };
+$('f-vert').onclick = () => { if (caps.recordV || caps.streamV || engine.ndi.out.includes('V')) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };
 
 async function syncBuffer(restart = false) {
   if (!desk) return;
@@ -326,6 +331,11 @@ desk?.onStatus((s) => {
   destState[s.kind] = s.state === 'activo' ? s.destinations : [];
   if (on('stream')) $('dests').replaceChildren(...[...(destState.stream || []), ...(destState.streamV || [])].map((d) => h('span', { class: `dest ${d.state === 'en vivo' ? 'ok' : 'bad'}`, title: d.error || '' }, `${d.name}: ${d.state}${d.state === 'en vivo' ? ` ${d.kbps} kbps` : d.error ? `, ${d.error}` : ''}`)));
 });
+
+async function syncNdi() {
+  await engine.ndi.setOutput(settings.ndiOut || '', settings.ndiName).catch((e) => toast(`Salida NDI: ${cleanError(e)}`, true));
+  syncVertical();
+}
 
 /* ---------- Plugins web y control externo ---------- */
 desk?.onWebFrame((id, r, px) => engine.get(id)?.frame?.(r, px));
@@ -403,6 +413,7 @@ $('b-settings').onclick = guard(() => settingsDialog(engine, settings, !!(on('re
   if (desk) settings = await desk.saveSettings(s); else settings = s;
   const video = settings.height !== engine.h || settings.fps !== engine.fps;
   if (video) { await stopOne('buffer'); engine.setup(settings.height, settings.fps); }
+  await syncNdi();
   await syncBuffer(true);
   engine.changed();
   toast('Ajustes guardados');
@@ -450,4 +461,5 @@ engine.setup(settings.height, settings.fps);
 if (localStorage.sink) engine.mixer.ctx.setSinkId?.(localStorage.sink).catch(() => { localStorage.removeItem('sink'); });
 showOutput('record'); showOutput('stream');
 render();
+if (desk) syncNdi();
 syncBuffer();
