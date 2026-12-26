@@ -14,9 +14,6 @@ jobs:
       matrix:
         sistema: [windows-latest, macos-15-intel]
         prueba: [run, nuevo, red, obs, rendimiento]
-        include:
-          - sistema: macos-14 # sin el permiso «Red local» de macOS 15, que aquí nadie puede aceptar
-            prueba: red
     name: ${{ matrix.prueba }} (${{ matrix.sistema }})
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
@@ -42,7 +39,15 @@ jobs:
         run: node test/e2e/ndi-red.mjs
         timeout-minutes: 2
         continue-on-error: true
-      - run: node test/e2e/${{ matrix.prueba }}.mjs
+      # macOS 15 pide el permiso «Red local» a las aplicaciones y aquí nadie puede aceptarlo; el administrador está exento.
+      - if: matrix.prueba == 'red' && runner.os == 'macOS'
+        run: sudo -E env "PATH=$PATH" node test/e2e/red.mjs ndi
+        timeout-minutes: 3
+      - if: always() && matrix.prueba == 'red' && runner.os == 'macOS'
+        run: node test/e2e/red.mjs ptz && node test/e2e/red.mjs llamada
+        timeout-minutes: 5
+      - if: matrix.prueba != 'red' || runner.os != 'macOS'
+        run: node test/e2e/${{ matrix.prueba }}.mjs
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4
         if: always()
@@ -91,7 +96,7 @@ jobs:
       - name: Prueba del programa empaquetado
         if: always()
         timeout-minutes: 5
-        run: node test/e2e/red.mjs ndi
+        run: ${{ runner.os == 'macOS' && 'sudo -E env "PATH=$PATH"' || '' }} node test/e2e/red.mjs ndi
         env:
           CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
       # Plugin real publicado por su autor: .dll y .zip en Windows, .pkg en Mac.
