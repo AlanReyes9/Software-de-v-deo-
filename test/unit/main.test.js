@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { planFiles, checkLibrary } from '../../src/main/obs-plugins.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { planFiles, checkLibrary, PluginStore } from '../../src/main/obs-plugins.js';
 import { visca, panasonic, checkTarget } from '../../src/main/ptz.js';
 import { obsRequest, obsAuth, vmixFunction, vmixXml, trustedRequest } from '../../src/main/control.js';
 import { clipArgs, buildUrl, redact, recordArgs, relayArgs, safeFileName, stamp } from '../../src/main/ffmpeg-args.js';
@@ -166,4 +169,15 @@ test('plugins de OBS: ordena las distintas estructuras de .zip', () => {
     [['mod'], { 'p/mod/bin/64bit/mod.dll': 'bin/mod.dll', 'p/mod/bin/64bit/lib.dll': 'bin/lib.dll', 'p/mod/data/a.effect': 'data/mod/a.effect' }]);
   assert.deepEqual(plan(['mod.dll', 'lib.dll', 'LEEME.txt']), [['mod'], { 'mod.dll': 'bin/mod.dll', 'lib.dll': 'bin/lib.dll' }]);
   assert.deepEqual(plan(['lib.dll'])[0], []);
+});
+
+test('plugins de OBS en Windows: van a su carpeta habitual sin pisar archivos de OBS', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plug-')); const app = path.join(d, 'obs'); const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+  put('obs/obs-plugins/64bit/obs-ffmpeg.dll', 'original'); put('p/bin/mod.dll', '1'); put('p/bin/mod/lib.dll', '2'); put('p/bin/obs-ffmpeg.dll', 'intruso'); put('p/data/mod/es.ini', '3');
+  const s = new PluginStore(path.join(d, 'p')); const read = (f) => fs.readFileSync(path.join(app, f), 'utf8');
+  s.deploy(app);
+  assert.deepEqual([read('obs-plugins/64bit/mod.dll'), read('obs-plugins/64bit/mod/lib.dll'), read('data/obs-plugins/mod/es.ini'), read('obs-plugins/64bit/obs-ffmpeg.dll')], ['1', '2', '3', 'original']);
+  fs.rmSync(path.join(d, 'p'), { recursive: true }); s.deploy(app);
+  assert.equal(fs.existsSync(path.join(app, 'obs-plugins/64bit/mod.dll')), false); assert.equal(read('obs-plugins/64bit/obs-ffmpeg.dll'), 'original');
+  fs.rmSync(d, { recursive: true });
 });

@@ -54,7 +54,28 @@ export class PluginStore {
   save(l) { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(this.manifest, JSON.stringify(l, null, 2)); }
   get env() {
     const mac = process.platform === 'darwin';
+    if (process.platform === 'win32') return {}; // ver deploy()
     return { OBS_PLUGINS_PATH: mac ? this.dir : path.join(this.dir, 'bin'), OBS_PLUGINS_DATA_PATH: mac ? this.dir : path.join(this.dir, 'data') };
+  }
+
+  // Muchos plugins de Windows buscan sus archivos en la ruta fija de OBS (../../obs-plugins/64bit):
+  // se enlazan dentro del motor, en su sitio habitual, sin pisar nunca un archivo propio de OBS.
+  deploy(app) {
+    const mark = path.join(app, 'cabina-plugins.json');
+    let old = []; try { old = JSON.parse(fs.readFileSync(mark, 'utf8')); } catch { /* primera vez */ }
+    for (const f of old) fs.rmSync(path.join(app, f), { force: true });
+    const files = [];
+    for (const [from, to] of [['bin', 'obs-plugins/64bit'], ['data', 'data/obs-plugins']]) {
+      const src = path.join(this.dir, from);
+      for (const f of fs.existsSync(src) ? walk(src) : []) {
+        const dest = path.join(app, to, f);
+        if (fs.existsSync(dest)) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        try { fs.linkSync(path.join(src, f), dest); } catch { fs.copyFileSync(path.join(src, f), dest); }
+        files.push(`${to}/${f}`);
+      }
+    }
+    fs.writeFileSync(mark, JSON.stringify(files));
   }
 
   async install(file) {

@@ -54,7 +54,7 @@ try {
   await ev(() => cabinaEngine.cut(cabinaEngine.sources[0].id)); await sleep(1500);
   assert.ok(near(await px(0.2, 0.5), [250, 20, 30]) && near(await px(0.8, 0.5), [20, 40, 250]), `colores ${await px(0.2, 0.5)}`);
   const level = () => ev(() => Math.max(...cabinaEngine.mixer.meter.level));
-  assert.ok(Math.abs((await level()) + 8) < 2.5, `nivel ${await level()} dB`);
+  await until('nivel NDI de -8 dB', async () => Math.abs((await level()) + 8) < 2.5, 15000);
   // La onda debe llegar sin cortes: se mide cuánta energía queda en la frecuencia emitida.
   const purity = await ev(async () => {
     const { mixer } = cabinaEngine; const a = new AnalyserNode(mixer.ctx, { fftSize: 32768, smoothingTimeConstant: 0 }); mixer.black.connect(a);

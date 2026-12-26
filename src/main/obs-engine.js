@@ -101,6 +101,7 @@ export class ObsEngine extends EventEmitter {
       this.port = await freePort();
       if (token !== this.token) return;
       this.prepare(video);
+      if (process.platform === 'win32') this.store.deploy(this.app);
       const env = { ...process.env, ...this.store.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
       if (process.platform === 'darwin') { fs.mkdirSync(path.join(this.home, 'Library', 'Application Support'), { recursive: true }); env.CFFIXED_USER_HOME = this.home; }
       if (process.platform === 'linux') env.XDG_CONFIG_HOME = this.home;
@@ -257,7 +258,7 @@ export class ObsEngine extends EventEmitter {
     const home = process.env.HOME || ''; const E = process.env;
     const dirs = process.platform === 'win32' ? [path.join(E.ProgramFiles || 'C:\\Program Files', 'obs-studio'), path.join(E.ProgramData || 'C:\\ProgramData', 'obs-studio', 'plugins')]
       : process.platform === 'darwin' ? [path.join(home, 'Library', 'Application Support', 'obs-studio', 'plugins')] : [path.join(home, '.config', 'obs-studio', 'plugins')];
-    const bundled = new Set(process.platform === 'win32' && this.installed ? fs.readdirSync(path.join(this.app, 'obs-plugins', '64bit')).map((f) => f.replace(/\.dll$/i, '').toLowerCase()) : []);
+    const bundled = new Set(process.platform === 'win32' && this.installed ? fs.readdirSync(path.join(this.app, 'obs-plugins', '64bit')).filter((f) => !this.store.list().some((p) => p.files.includes(`bin/${f}`))).map((f) => f.replace(/\.dll$/i, '').toLowerCase()) : []);
     return this.change(() => this.store.importFrom(dirs, bundled));
   }
 }
