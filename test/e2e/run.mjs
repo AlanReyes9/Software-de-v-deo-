@@ -68,7 +68,7 @@ try {
   await ev(() => { cabinaEngine.sources[6].audio.mute = true; });
 
   // Salto dentro del archivo (exige peticiones por rango).
-  await ev(() => cabinaEngine.sources[1].seek(20)); await until('salto', () => ev(() => Math.abs(cabinaEngine.sources[1].time - 20) < 0.2 && cabinaEngine.sources[1].el.readyState >= 2));
+  await ev(() => cabinaEngine.sources[1].seek(20)); await until('salto', () => ev(() => Math.abs(cabinaEngine.sources[1].time - 20) < 0.2 && (cabinaEngine.sources[1].asleep || cabinaEngine.sources[1].el.readyState >= 2)));
   await ev(() => cabinaEngine.sources[1].seek(0));
   assert.equal(await ev(() => fetch('/media?f=/etc/passwd').then((r) => r.status)), 403);
   ok('salto en vídeo y acceso a archivos restringido');

@@ -252,7 +252,7 @@ class Playlist extends Source {
   wake() {
     if (!this.asleep) return;
     const { el, parked } = this;
-    this.asleep = false;
+    this.asleep = false; this.unusedAt = 0;
     el.src = this.items[this.index].url;
     el.currentTime = parked.time;
     el.addEventListener('loadeddata', () => { if (this.parked === parked) this.parked = null; }, { once: true });
@@ -290,7 +290,13 @@ class Playlist extends Source {
   }
   pause() { this.want = false; this.el.pause(); this.engine.changed(); }
   toggle() { if (this.want) this.pause(); else this.play(); }
-  seek(t) { if (this.asleep) { this.parked.time = Math.max(0, Math.min(this.duration - 0.05, t)); this.wake(); } else if (this.duration) this.el.currentTime = Math.max(0, Math.min(this.duration - 0.05, t)); }
+  seek(t) {
+    if (!this.duration) return;
+    const to = Math.max(0, Math.min(this.duration - 0.05, t));
+    this.unusedAt = 0;
+    if (this.parked) this.parked.time = to;
+    if (this.asleep) this.wake(); else this.el.currentTime = to;
+  }
   go(d) { this.load(this.index + d); }
   ended() {
     const last = this.index === this.items.length - 1;

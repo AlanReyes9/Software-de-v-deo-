@@ -84,6 +84,9 @@ try {
   await ev(() => cabinaEngine.sources[1].seek(12));
   await until('vídeo dormido', () => ev(() => cabinaEngine.sources[1].asleep));
   assert.ok(await ev(() => { const s = cabinaEngine.sources[1]; return Math.abs(s.time - 12) < 0.1 && s.duration > 30 && !s.el.getAttribute('src'); }));
+  // Mover la posición lo despierta un rato, enseña el fotograma nuevo y vuelve a dormirse allí.
+  await ev(() => { const s = cabinaEngine.sources[1]; s.seek(5); s.seek(12); }); await until('despierta al buscar', () => ev(() => { const s = cabinaEngine.sources[1]; return !s.asleep && !s.parked && Math.abs(s.el.currentTime - 12) < 0.1; }));
+  await until('se duerme otra vez', () => ev(() => cabinaEngine.sources[1].asleep));
   await ev(() => { cabinaEngine.cut(cabinaEngine.sources[1].id); }); await until('sigue donde estaba', () => ev(() => { const s = cabinaEngine.sources[1]; return !s.asleep && s.el.currentTime > 12.3 && s.el.currentTime < 20; }));
   await pick('foto.png'); await add('imagen'); await until('foto', () => ev(() => cabinaEngine.sources[2]?.img));
   assert.equal(await ev(() => cabinaEngine.sources[2].img.width), 2560);
