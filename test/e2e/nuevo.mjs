@@ -111,6 +111,8 @@ try {
   await page.click('#b-plugins'); await page.screenshot({ path: path.join(shots, 'plugins.png') });
   await page.click('#web-add'); await page.click('text=Elegir archivo HTML'); await page.click('#ok');
   await until('plugin web', () => ev(() => !!cabinaEngine.sources[2]?.view));
+  const size = () => ev(() => { const v = cabinaEngine.sources[2].view; return `${v.width}x${v.height}`; });
+  await until('tamaño del plugin', async () => (await size()) === '1280x720', 5000).catch(async () => assert.equal(await size(), '1280x720'));
   await ev(() => { cabinaEngine.toggleLayer(1, cabinaEngine.sources[2].id); }); await sleep(600);
   assert.ok(near(await px('program', 0.05, 0.1), [255, 0, 255], 10), `plugin ${await px('program', 0.05, 0.1)}`);
   assert.ok(near(await px('program', 0.4, 0.1), [128, 238, 128], 18), `transparencia ${await px('program', 0.4, 0.1)}`);

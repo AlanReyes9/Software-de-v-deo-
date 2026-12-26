@@ -31,9 +31,11 @@ export class WebSources {
     this.close(id);
     const url = webUrl(address);
     const w = new BrowserWindow({
-      show: false, width, height, transparent: true, frame: false, enableLargerThanScreen: true, useContentSize: true,
+      show: false, width, height, minWidth: width, minHeight: height, transparent: true, frame: false, enableLargerThanScreen: true, useContentSize: true,
       webPreferences: { offscreen: { deviceScaleFactor: 1 }, partition: PARTITION, preload: this.preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
     });
+    // Windows limita las ventanas al tamaño del monitor; el mínimo explícito evita que recorte la página.
+    w.setContentSize(width, height);
     this.map.set(id, w);
     const wc = w.webContents;
     wc.setFrameRate(Math.min(60, fps));
