@@ -35,6 +35,10 @@ jobs:
       - if: matrix.prueba == 'obs'
         shell: bash
         run: bash .github/plugin-prueba.sh
+      - if: matrix.prueba == 'red'
+        run: node test/e2e/ndi-red.mjs
+        timeout-minutes: 2
+        continue-on-error: true
       - run: node test/e2e/${{ matrix.prueba }}.mjs
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4
