@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { obsRequest, obsAuth, vmixFunction, vmixXml, trustedRequest } from '../../src/main/control.js';
+import { clipArgs, buildUrl, redact, recordArgs, relayArgs, safeFileName, stamp } from '../../src/main/ffmpeg-args.js';
+import { parseRange, allowMedia } from '../../src/main/files.js';
+import { cubePoint } from '../../src/renderer/js/transitions.js';
+import { cleanPip, pipRect, pipMove } from '../../src/renderer/js/pip.js';
+import { Ads } from '../../src/renderer/js/ads.js';
+
+test('dirección RTMP', () => {
+  assert.equal(buildUrl('rtmp://a.com/live2/', ' k-1 '), 'rtmp://a.com/live2/k-1');
+  assert.equal(buildUrl('rtmps://h:443/rtmp', '/k?s=1'), 'rtmps://h:443/rtmp/k?s=1');
+  assert.throws(() => buildUrl('http://x/y', 'k'));
+  assert.throws(() => buildUrl('', 'k'));
+  assert.throws(() => buildUrl('rtmp://a/b c', ''));
+});
+test('la clave no aparece en los registros', () => {
+  assert.equal(redact('fallo en rtmp://a/b/SECRETO', ['rtmp://a/b/SECRETO', 'SECRETO']), 'fallo en •••');
+});
+test('fotograma clave cada 2 segundos', () => {
+  const a = recordArgs({ fps: 60 }, 'x.mp4');
+  assert.equal(a[a.indexOf('-g') + 1], '120');
+  assert.equal(relayArgs('rtmp://a/b').at(-1), 'rtmp://a/b');
+});
+test('nombres de archivo válidos en Windows', () => {
+  assert.equal(safeFileName('Culto: 10/12?'), 'Culto_ 10_12_');
+  assert.equal(safeFileName('..'), 'sin-nombre');
+  assert.match(stamp(new Date(2026, 0, 2, 3, 4, 5)), /^2026-01-02_03-04-05$/);
+});
+test('peticiones por rango', () => {
+  assert.deepEqual(parseRange('bytes=0-', 100), { start: 0, end: 99 });
+  assert.deepEqual(parseRange('bytes=10-500', 100), { start: 10, end: 99 });
+  assert.deepEqual(parseRange('bytes=-10', 100), { start: 90, end: 99 });
+  assert.ok(parseRange('bytes=100-', 100).invalid);
+  assert.equal(parseRange(null, 100), null);
+});
+test('solo se permiten archivos multimedia con ruta absoluta', () => {
+  assert.equal(allowMedia('/etc/passwd'), false);
+  assert.equal(allowMedia('v.mp4'), false);
+  assert.equal(allowMedia('/v/v.mp4'), true);
+});
+test('el cubo empieza y termina a pantalla completa', () => {
+  for (const s of [-1, 1]) {
+    assert.ok(Math.abs(cubePoint('a', s, 0).x - s) < 1e-9);
+    assert.ok(Math.abs(cubePoint('b', s, 1).x - s) < 1e-9);
+  }
+  // Las dos caras comparten arista en todo momento.
+  assert.ok(Math.abs(cubePoint('a', 1, 0.4).x - cubePoint('b', -1, 0.4).x) < 1e-9);
+});
+
+function world() {
+  const list = (id) => ({ id, type: 'lista', items: [1, 2, 3], index: 0, playing: true, want: true, load(i) { this.index = i % 3; }, play() { this.want = true; } });
+  const music = list('m'); const spots = list('p');
+  const e = { airId: 'm', get: (id) => ({ m: music, p: spots })[id] || null, cut(id) { this.airId = id; }, changed() {}, notify() {} };
+  const ads = new Ads(e); ads.listId = 'p';
+  return { e, ads, music, spots };
+}
+test('publicidad al finalizar el tema y regreso al siguiente', () => {
+  const { e, ads, music, spots } = world();
+  ads.count = 2; ads.armed = true;
+  assert.equal(ads.itemEnded(music), true);
+  assert.equal(e.airId, 'p'); assert.equal(music.index, 1); assert.equal(music.want, false);
+  assert.equal(ads.itemEnded(spots), false); spots.load(1);
+  assert.equal(ads.itemEnded(spots), true);
+  assert.equal(e.airId, 'm'); assert.equal(music.want, true); assert.equal(spots.index, 2); assert.equal(ads.run, null);
+});
+test('Auto TV lanza publicidad cada N temas', () => {
+  const { e, ads, music } = world();
+  ads.auto = true; ads.every = 2;
+  assert.equal(ads.itemEnded(music), false);
+  assert.equal(ads.itemEnded(music), true);
+  assert.equal(e.airId, 'p');
+});
+test('si el operador cambia de entrada, la pausa se cancela', () => {
+  const { e, ads, music, spots } = world();
+  ads.armed = true; ads.itemEnded(music);
+  e.airId = 'camara'; ads.check();
+  assert.equal(ads.run, null);
+  assert.equal(ads.itemEnded(spots), false);
+});
+test('PiP: siempre dentro del cuadro y arrastrable', () => {
+  for (const shape of ['recto', 'circulo']) for (const x of [0, 100]) {
+    const r = pipRect(cleanPip({ shape, x, y: x, size: 80 }), 1280, 720);
+    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 1280 && r.y + r.h <= 720);
+  }
+  const p = cleanPip({ size: 25 });
+  pipMove(p, 300, 200, 1280, 720);
+  const r = pipRect(p, 1280, 720);
+  assert.ok(Math.abs(r.x - 300) < 1e-6 && Math.abs(r.y - 200) < 1e-6);
+  pipMove(p, -500, 9999, 1280, 720);
+  assert.deepEqual([p.x, p.y], [0, 100]);
+  assert.equal(cleanPip({ size: 'x', color: 'malo', shape: '?' }).size, 30);
+});
+
+const st = () => ({ inputs: [{ id: 'a', name: 'Cam', type: 'camara', audio: true, db: 0, mute: false }, { id: 'b', name: 'Cam', type: 'lista', audio: true, db: -6, mute: true, time: 1, duration: 9, index: 0 }, { id: 'c', name: '<T&>', type: 'rotulo', text: 'x', sub: 'y' }], layers: ['c', null, null, null], pips: [], pgm: 'a', pvw: 'b', duration: 700, style: 'mezclar', transitions: ['mezclar'], master: { db: 0, mute: false } });
+test('protocolo OBS: escenas repetidas, volumen y errores', () => {
+  const sent = []; const cmd = (c) => sent.push(c);
+  const l = obsRequest('GetSceneList', {}, st(), cmd);
+  assert.deepEqual(l.scenes.map((s) => s.sceneName), ['<T&>', 'Cam (2)', 'Cam']);
+  obsRequest('SetCurrentProgramScene', { sceneName: 'Cam (2)' }, st(), cmd);
+  obsRequest('SetInputVolume', { inputName: 'Cam', inputVolumeMul: 0.5 }, st(), cmd);
+  assert.equal(sent[0].id, 'b'); assert.ok(Math.abs(sent[1].db + 6.02) < 0.01);
+  assert.throws(() => obsRequest('SetInputMute', { inputName: '<T&>' }, st(), cmd), { code: 604 });
+  assert.throws(() => obsRequest('toString', {}, st(), cmd), { code: 204 });
+});
+test('autenticación de obs-websocket', () => {
+  const h = (s) => createHash('sha256').update(s).digest('base64');
+  assert.equal(obsAuth('p', 's', 'c'), h(h('ps') + 'c'));
+});
+test('protocolo vMix', () => {
+  const run = (q) => { const sent = []; vmixFunction(new URLSearchParams(q), st(), (c) => sent.push(c)); return sent[0]; };
+  assert.deepEqual(run('Function=Cut&Input=2'), { cmd: 'cut', id: 'b' });
+  assert.equal(run('Function=AudioOff&Input=-1').id, 'a');
+  assert.deepEqual(run('Function=OverlayInput2Out'), { cmd: 'layer', i: 1, on: false });
+  assert.throws(() => run('Function=Cut&Input=99')); assert.throws(() => run('Function=constructor'));
+  const x = vmixXml(st()); assert.match(x, /&lt;T&amp;&gt;/); assert.match(x, /<overlay number="1">3</);
+});
+test('el control rechaza peticiones originadas en páginas web', () => {
+  assert.equal(trustedRequest({ host: '127.0.0.1:8088' }), true);
+  assert.equal(trustedRequest({ host: 'malo.com:8088' }), false);
+  assert.equal(trustedRequest({ host: 'localhost', origin: 'https://malo.com' }), false);
+  assert.equal(trustedRequest({ host: 'localhost', 'sec-fetch-site': 'cross-site' }), false);
+});
+test('exportar clips valida el rango y el formato', () => {
+  assert.throws(() => clipArgs({ file: 'a', start: 5, end: 5, format: 'horizontal' }, 'b'));
+  assert.throws(() => clipArgs({ file: 'a', start: 0, end: 5, format: 'x' }, 'b'));
+  assert.ok(clipArgs({ file: 'a', start: 0, end: 5, format: 'vertical', focus: 999 }, 'b').join(' ').includes('*1'));
+});
+test('PiP en vertical: mantiene 16:9 y cabe', () => {
+  const r = pipRect(cleanPip({ size: 80 }), 720, 1280);
+  assert.ok(Math.abs(r.w / r.h - 16 / 9) < 1e-9 && r.x >= 0 && r.x + r.w <= 720);
+});

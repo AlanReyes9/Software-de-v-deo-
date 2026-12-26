@@ -1,0 +1,19 @@
+// Iconos de trazo propios, en cuadrícula de 24.
+const P = {
+  plus: 'M12 5v14M5 12h14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M10 14.5v5', close: 'M6 6l12 12M18 6L6 18',
+  left: 'M14 6l-6 6 6 6', right: 'M10 6l6 6-6 6', play: 'M7 4.5v15l12-7.5z', pause: 'M8 5v14M16 5v14', prev: 'M18 5v14L8 12zM6 5v14', next: 'M6 5v14l10-7zM18 5v14',
+  freeze: 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9', sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 010 6M18 6.5a8 8 0 010 11', mute: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  phones: 'M4 15v-2a8 8 0 0116 0v2M4 14h3v6H5a1 1 0 01-1-1zM20 14h-3v6h2a1 1 0 001-1z', pip: 'M3 5h18v14H3zM12 12h6v4.5h-6z', vertical: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2',
+  clip: 'M6.5 9a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM6.5 20a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.6 8L20 18M8.6 16L20 6', live: 'M12 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM8.2 15.8a5.4 5.4 0 010-7.6M15.8 8.2a5.4 5.4 0 010 7.6M5.3 18.7a9.5 9.5 0 010-13.4M18.7 5.3a9.5 9.5 0 010 13.4',
+  rec: 'M12 18.5a6.5 6.5 0 100-13 6.5 6.5 0 000 13z', photo: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.2 3.2 0 100-6.4 3.2 3.2 0 000 6.4z', screen: 'M3 5h18v11H3zM9 20h6M12 16v4', folder: 'M3 6h6l2 2.5h10V19H3z',
+  plugin: 'M9 4v4M15 4v4M6.5 8h11v4a5.5 5.5 0 01-11 0zM12 17.5V21', mixer: 'M6 4v7M6 15v5M12 4v3M12 11v9M18 4v10M18 18v2M4 13h4M10 9h4M16 16h4', auto: 'M4 12a8 8 0 0113.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.6L4 15.5M4 20v-4.5h4.5', keys: 'M3 7h18v10H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8', trash: 'M5 7h14M10 4h4M7 7l1 13h8l1-13'
+};
+export function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', P[name]);
+  s.append(p);
+  return s;
+}

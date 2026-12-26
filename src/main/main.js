@@ -1,0 +1,372 @@
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, desktopCapturer, safeStorage, screen, shell, systemPreferences, Menu, powerSaveBlocker } from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { Outputs } from './outputs.js';
+import { serve, allowMedia, IMAGE_EXT, MEDIA_EXT } from './files.js';
+import { Clips } from './clips.js';
+import { WebSources } from './web-sources.js';
+import { Control } from './control.js';
+import crypto from 'node:crypto';
+import { ENCODERS, buildUrl, safeFileName, stamp } from './ffmpeg-args.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const rendererRoot = path.join(here, '..', 'renderer');
+// En Linux el binario estático falla al resolver direcciones de red: se prefiere el del sistema.
+const systemFfmpeg = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((f) => process.platform === 'linux' && fs.existsSync(f));
+const ffmpegPath = process.env.CABINA_FFMPEG || systemFfmpeg || createRequire(import.meta.url)('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
+const ORIGIN = 'cabina://app';
+
+if (process.env.CABINA_USER_DATA) app.setPath('userData', process.env.CABINA_USER_DATA);
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cabina', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+]);
+// Un programa en vivo no puede pararse porque la ventana quede tapada o minimizada.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+let win = null;
+let quitting = false;
+let chosenScreen = null;
+let blocker = null;
+const outputs = new Outputs(ffmpegPath);
+const bufferDir = () => path.join(app.getPath('userData'), 'repeticion');
+let clips = null;
+const toUi = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
+const web = new WebSources(path.join(here, 'web-preload.cjs'), toUi);
+const control = new Control();
+
+/* ---------- Ajustes ---------- */
+const settingsFile = () => path.join(app.getPath('userData'), 'ajustes.json');
+const lastSessionFile = () => path.join(app.getPath('userData'), 'ultima-sesion.json');
+const defaults = () => ({
+  height: 720, fps: 30, encoder: 'auto', streamKbps: 4500, recordKbps: 8000, audioKbps: 160,
+  folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H',
+  control: { obs: false, vmix: false, lan: false, obsPort: 4455, vmixPort: 8088 }
+});
+
+function writeAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, data);
+  fs.renameSync(`${file}.tmp`, file);
+}
+function loadSettings() {
+  try { return { ...defaults(), ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { return defaults(); }
+}
+const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
+const sessionKeys = new Map(); // claves solo en memoria cuando el sistema no puede cifrarlas
+
+function keyFor(d) {
+  if (sessionKeys.has(d.id)) return sessionKeys.get(d.id);
+  if (!d.secret) return '';
+  try { return safeStorage.decryptString(Buffer.from(d.secret, 'base64')); } catch { return ''; }
+}
+// La contraseña del control se guarda cifrada; si no se puede, dura lo que dure la sesión.
+let controlPassword = '';
+function getControlPassword(s) {
+  if (controlPassword) return controlPassword;
+  try { controlPassword = safeStorage.decryptString(Buffer.from(s.controlSecret, 'base64')); } catch { controlPassword = crypto.randomBytes(9).toString('base64url'); }
+  if (canEncrypt() && !s.controlSecret) writeAtomic(settingsFile(), JSON.stringify({ ...s, controlSecret: safeStorage.encryptString(controlPassword).toString('base64') }, null, 2));
+  return controlPassword;
+}
+const publicSettings = ({ controlSecret, ...s }) => ({
+  ...s, controlPassword: getControlPassword({ ...s, controlSecret }), controlErrors: control.errors, canEncrypt: canEncrypt(),
+  destinations: s.destinations.map(({ secret, ...d }) => ({ ...d, hasKey: !!(secret || sessionKeys.get(d.id)) }))
+});
+const clamp = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : def);
+
+function saveSettings(input) {
+  const old = loadSettings();
+  const next = {
+    ...old,
+    height: [480, 720, 1080].includes(Number(input.height)) ? Number(input.height) : old.height,
+    fps: [25, 30, 50, 60].includes(Number(input.fps)) ? Number(input.fps) : old.fps,
+    encoder: input.encoder === 'auto' || ENCODERS[input.encoder] ? input.encoder : old.encoder,
+    streamKbps: clamp(input.streamKbps, 500, 20000, old.streamKbps),
+    recordKbps: clamp(input.recordKbps, 1000, 60000, old.recordKbps),
+    audioKbps: clamp(input.audioKbps, 64, 320, old.audioKbps),
+    clipBuffer: [0, 60, 120, 300].includes(Number(input.clipBuffer)) ? Number(input.clipBuffer) : old.clipBuffer,
+    recordFormat: ['H', 'V', 'HV'].includes(input.recordFormat) ? input.recordFormat : old.recordFormat,
+    control: {
+      obs: !!input.control?.obs, vmix: !!input.control?.vmix, lan: !!input.control?.lan,
+      obsPort: clamp(input.control?.obsPort, 1024, 65535, 4455), vmixPort: clamp(input.control?.vmixPort, 1024, 65535, 8088)
+    }
+  };
+  if (Array.isArray(input.destinations)) {
+    next.destinations = input.destinations.map((d) => {
+      const id = String(d.id);
+      const prev = old.destinations.find((o) => o.id === id);
+      const out = { id, name: String(d.name || 'Destino'), server: String(d.server || '').trim(), format: d.format === 'V' ? 'V' : 'H', enabled: !!d.enabled };
+      if (d.key) {
+        if (canEncrypt()) out.secret = safeStorage.encryptString(String(d.key).trim()).toString('base64');
+        else sessionKeys.set(id, String(d.key).trim());
+      } else if (prev?.secret) out.secret = prev.secret;
+      return out;
+    });
+  }
+  writeAtomic(settingsFile(), JSON.stringify(next, null, 2));
+  return publicSettings(next);
+}
+
+/* ---------- Codificadores ---------- */
+let encoderProbe = null;
+function probeEncoders() {
+  encoderProbe ??= Promise.all(Object.keys(ENCODERS).map((id) => new Promise((resolve) => {
+    if (id === 'libx264') return resolve(id);
+    // Que FFmpeg lo incluya no basta: se codifica una muestra para saber si la gráfica responde.
+    const p = spawn(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=1280x720:r=30', '-frames:v', '5',
+      '-pix_fmt', id === 'h264_qsv' ? 'nv12' : 'yuv420p', '-c:v', id, '-f', 'null', '-'], { windowsHide: true, stdio: 'ignore' });
+    const t = setTimeout(() => p.kill('SIGKILL'), 10000);
+    p.on('error', () => { clearTimeout(t); resolve(null); });
+    p.on('close', (code) => { clearTimeout(t); resolve(code === 0 ? id : null); });
+  }))).then((l) => l.filter(Boolean));
+  return encoderProbe;
+}
+async function resolveEncoder(pref) {
+  const ok = await probeEncoders();
+  if (pref !== 'auto' && ok.includes(pref)) return pref;
+  return ok.find((e) => e !== 'libx264') || 'libx264';
+}
+
+/* ---------- Sesiones ---------- */
+function allowSessionMedia(data) {
+  for (const i of data?.inputs || []) {
+    if (i.path) allowMedia(i.path);
+    for (const it of i.items || []) allowMedia(it.path);
+  }
+  return data;
+}
+function readSession(file) {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (data?.app !== 'cabina' || !Array.isArray(data.inputs)) throw new Error('El archivo no es una sesión de Cabina Studio');
+  return allowSessionMedia(data);
+}
+const sessionFilter = [{ name: 'Sesión de Cabina Studio', extensions: ['cabina'] }];
+
+/* ---------- IPC ---------- */
+function handle(channel, fn) {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (e.sender !== win?.webContents) throw new Error('Origen no autorizado');
+    return fn(...args);
+  });
+}
+
+function registerIpc() {
+  handle('settings:get', () => publicSettings(loadSettings()));
+  handle('settings:save', async (input) => {
+    const before = JSON.stringify(loadSettings().control);
+    saveSettings(input);
+    if (JSON.stringify(loadSettings().control) !== before) await startControl();
+    return publicSettings(loadSettings());
+  });
+  handle('settings:folder', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+    const s = loadSettings();
+    if (!r.canceled) { s.folder = r.filePaths[0]; writeAtomic(settingsFile(), JSON.stringify(s, null, 2)); }
+    return s.folder;
+  });
+  handle('encoders', async () => (await probeEncoders()).map((id) => ({ id, label: ENCODERS[id].label })));
+  handle('media:pick', async (kind, multi) => {
+    const r = await dialog.showOpenDialog(win, {
+      properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
+      filters: [kind === 'image' ? { name: 'Imágenes', extensions: IMAGE_EXT } : { name: 'Vídeo y audio', extensions: MEDIA_EXT }]
+    });
+    return r.canceled ? [] : r.filePaths.filter(allowMedia).map((p) => ({ path: p, name: path.basename(p, path.extname(p)) }));
+  });
+  handle('screens:list', async () => {
+    const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
+    return list.map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
+  });
+  handle('screens:choose', (id, audio) => { chosenScreen = { id: String(id), audio: !!audio }; });
+
+  handle('output:start', async (kind, opts) => {
+    if (!['record', 'recordV', 'stream', 'streamV', 'buffer'].includes(kind)) throw new Error('Salida desconocida');
+    const vertical = kind.endsWith('V');
+    const s = loadSettings();
+    const base = { encoder: await resolveEncoder(s.encoder), fps: s.fps, audioKbps: s.audioKbps };
+    if (kind === 'buffer') {
+      if (outputs.active.has('buffer')) throw new Error('Esa salida ya está activa');
+      clips.reset(s.clipBuffer);
+      outputs.start(kind, { ...base, mode: 'buffer', videoKbps: s.recordKbps, dir: bufferDir() });
+      return { encoder: ENCODERS[base.encoder].label };
+    }
+    if (kind.startsWith('record')) {
+      fs.mkdirSync(s.folder, { recursive: true });
+      const file = path.join(s.folder, `${safeFileName(opts?.name || 'Programa')}_${vertical ? 'vertical_' : ''}${stamp()}.mp4`);
+      outputs.start(kind, { mode: 'file', ...base, videoKbps: s.recordKbps, file });
+    } else {
+      const destinations = s.destinations.filter((d) => d.enabled && (d.format === 'V') === vertical).map((d) => {
+        const key = keyFor(d);
+        try { return { id: d.id, name: d.name, key, url: buildUrl(d.server, key) }; } catch (e) { throw new Error(`${d.name}: ${e.message}`); }
+      });
+      if (!destinations.length) throw new Error('No hay ningún destino activado. Añádelo en Ajustes.');
+      outputs.start(kind, { mode: 'stream', ...base, videoKbps: s.streamKbps, destinations });
+    }
+    if (blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
+    return { encoder: ENCODERS[base.encoder].label };
+  });
+  ipcMain.on('output:chunk', (e, kind, buf) => {
+    if (e.sender === win?.webContents) outputs.write(kind, Buffer.from(buf));
+  });
+  handle('output:stop', (kind) => outputs.stop(kind));
+  outputs.on('status', (st) => {
+    if (win && !win.isDestroyed()) win.webContents.send('output:status', st);
+    if (!outputs.busy.length && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+  });
+  setInterval(() => outputs.tick(), 1000);
+
+  handle('clip:save', async (seconds, name) => {
+    if (!outputs.active.has('buffer')) throw new Error('La repetición está desactivada. Actívala en Ajustes.');
+    const file = await clips.save(clamp(seconds, 3, 300, 30), name);
+    allowMedia(file);
+    return { path: file, name: path.basename(file, '.mp4') };
+  });
+  handle('clip:list', () => { const l = clips.list(); l.forEach((c) => allowMedia(c.path)); return l; });
+  handle('clip:export', async (o) => { const file = await clips.export(o); allowMedia(file); return { path: file, name: path.basename(file, '.mp4') }; });
+  handle('clip:trash', (file) => shell.trashItem(clips.check(file)));
+
+  handle('web:open', (id, o) => web.open(String(id), { ...o, width: clamp(o.width, 100, 3840, 1280), height: clamp(o.height, 100, 3840, 720), fps: clamp(o.fps, 1, 60, 30), css: String(o.css || '') }));
+  handle('web:close', (id) => web.close(id));
+  handle('web:reload', (id) => web.reload(id));
+  handle('web:audio', (id) => { chosenScreen = { web: String(id) }; });
+  handle('web:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Plugin web', extensions: ['html', 'htm'] }] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('web:obs', (e) => {
+    if (!web.owns(e.sender)) throw new Error('Origen no autorizado');
+    const s = control.state;
+    return { recording: !!s.recording, streaming: !!s.streaming, buffer: !!s.buffer, width: s.width, height: s.height, scene: s.inputs.find((i) => i.id === s.pgm)?.name || '', scenes: s.inputs.map((i) => i.name) };
+  });
+  ipcMain.on('control:state', (e, st) => { if (e.sender === win?.webContents) { control.update(st); web.update(st); } });
+  control.on('command', (c) => toUi('control:command', c));
+
+  handle('photo:save', (buf) => {
+    const { folder } = loadSettings();
+    fs.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, `Foto_${stamp()}.png`);
+    fs.writeFileSync(file, Buffer.from(buf));
+    return file;
+  });
+  handle('file:show', () => {
+    const { folder } = loadSettings();
+    fs.mkdirSync(folder, { recursive: true });
+    return shell.openPath(folder);
+  });
+
+  handle('session:save', async (data, file, name) => {
+    // Solo se sobrescribe sin preguntar un archivo de sesión ya elegido por el usuario.
+    if (!file || !knownSessions.has(file)) {
+      const r = await dialog.showSaveDialog(win, { defaultPath: `${safeFileName(name || 'Mi programa')}.cabina`, filters: sessionFilter });
+      if (r.canceled) return null;
+      file = r.filePath;
+    }
+    writeAtomic(file, JSON.stringify(data, null, 2));
+    knownSessions.add(file);
+    return { file, name: path.basename(file, '.cabina') };
+  });
+  handle('session:open', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: sessionFilter });
+    if (r.canceled) return null;
+    const file = r.filePaths[0];
+    const data = readSession(file);
+    knownSessions.add(file);
+    return { file, name: path.basename(file, '.cabina'), data };
+  });
+  handle('session:autosave', (data) => writeAtomic(lastSessionFile(), JSON.stringify(data)));
+  handle('session:last', () => { try { return readSession(lastSessionFile()); } catch { return null; } });
+
+  handle('stats', async () => {
+    const cpu = app.getAppMetrics().reduce((a, m) => a + m.cpu.percentCPUUsage, 0);
+    let disk = null;
+    try { const st = await fs.promises.statfs(path.dirname(loadSettings().folder)); disk = (st.bavail * st.bsize) / 1e9; } catch { /* unidad no disponible */ }
+    return { cpu: Math.round(cpu), ram: Math.round((1 - os.freemem() / os.totalmem()) * 100), disk };
+  });
+}
+async function startControl() {
+  const s = loadSettings();
+  const errors = await control.apply({ ...s.control, password: getControlPassword(s) });
+  for (const m of Object.values(errors)) toUi('notice', m);
+}
+const knownSessions = new Set();
+
+/* ---------- Ventanas ---------- */
+function setupSession() {
+  const ses = session.defaultSession;
+  ses.protocol.handle('cabina', (req) => serve(req, rendererRoot));
+  const ok = new Set(['media', 'display-capture', 'fullscreen', 'speaker-selection']);
+  const isOurs = (u) => String(u || '').startsWith(ORIGIN);
+  ses.setPermissionRequestHandler((wc, perm, cb) => cb(isOurs(wc?.getURL()) && ok.has(perm)));
+  ses.setPermissionCheckHandler((_wc, perm, origin) => isOurs(origin) && ok.has(perm));
+  ses.setDisplayMediaRequestHandler(async (_req, cb) => {
+    const want = chosenScreen;
+    chosenScreen = null;
+    if (want?.web) { const f = web.frame(want.web); cb(f ? { video: f, audio: f } : null); return; }
+    try {
+      const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+      const video = want && list.find((s) => s.id === want.id);
+      if (!video) return cb(null);
+      cb({ video, ...(want.audio && process.platform !== 'linux' ? { audio: 'loopback' } : {}) });
+    } catch { cb(null); }
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440, height: 860, minWidth: 1100, minHeight: 680, backgroundColor: '#0b1017', title: 'Cabina Studio',
+    webPreferences: {
+      preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false
+    }
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url !== `${ORIGIN}/salida.html`) return { action: 'deny' };
+    const second = screen.getAllDisplays().find((d) => d.id !== screen.getDisplayMatching(win.getBounds()).id);
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        backgroundColor: '#000000', autoHideMenuBar: true, title: 'Salida de programa',
+        ...(second ? { x: second.bounds.x, y: second.bounds.y, width: second.bounds.width, height: second.bounds.height, fullscreen: true } : { width: 960, height: 540 }),
+        webPreferences: { preload: undefined, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
+      }
+    };
+  });
+  win.webContents.on('did-finish-load', () => startControl());
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    if (outputs.busy.length) {
+      const what = [...new Set(outputs.busy.map((k) => k.replace('V', '')))].map((k) => (k === 'record' ? 'grabando' : 'emitiendo en vivo')).join(' y ');
+      const r = dialog.showMessageBoxSync(win, {
+        type: 'warning', buttons: ['Seguir en el programa', 'Detener y salir'], defaultId: 0, cancelId: 0,
+        title: 'Cabina Studio', message: `Estás ${what}.`, detail: 'Si sales ahora, se detendrá y la grabación se guardará hasta este momento.'
+      });
+      if (r === 0) return;
+    }
+    quitting = true;
+    web.closeAll();
+    Promise.all([outputs.stopAll(), control.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
+  });
+  win.loadURL(`${ORIGIN}/index.html`);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.whenReady().then(async () => {
+    if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+    else for (const m of ['camera', 'microphone']) await systemPreferences.askForMediaAccess(m).catch(() => {});
+    clips = new Clips(ffmpegPath, bufferDir(), () => loadSettings().folder);
+    web.setup();
+    setupSession();
+    registerIpc();
+    probeEncoders();
+    createWindow();
+  });
+  app.on('window-all-closed', () => app.quit());
+}
