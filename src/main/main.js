@@ -419,7 +419,6 @@ function createWindow() {
 // Ajustes que Chromium solo lee al arrancar. El modo ligero reduce sus cachés de imágenes, que
 // con vídeo en movimiento llegan a cientos de MB sin aportar nada: cada fotograma se usa una vez.
 const started = { gpu: loadSettings().gpu, light: false };
-if (process.platform !== 'linux') app.commandLine.appendSwitch('ignore-gpu-blocklist');
 if (started.gpu === 'integrada') app.commandLine.appendSwitch('force_low_power_gpu');
 if (started.gpu === 'dedicada') app.commandLine.appendSwitch('force_high_performance_gpu');
 {
