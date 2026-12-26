@@ -1,0 +1,33 @@
+# Publica como versión los instaladores ya probados de una ejecución de «Instalador».
+name: Publicar versión
+on:
+  workflow_dispatch:
+    inputs:
+      ejecucion:
+        description: Número de la ejecución de «Instalador» que pasó las pruebas
+        required: true
+      version:
+        description: Etiqueta de la versión, por ejemplo v0.2.0
+        required: true
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EJECUCION: ${{ inputs.ejecucion }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          read -r sha res flujo < <(gh api "repos/$GH_REPO/actions/runs/$EJECUCION" -q '"\(.head_sha) \(.conclusion) \(.name)"')
+          [ "$res" = success ] && [ "$flujo" = Instalador ] || { echo "La ejecución no es de Instalador o no pasó las pruebas"; exit 1; }
+          gh run download "$EJECUCION" -n Cabina-Studio-Windows -n Cabina-Studio-Mac-Intel -D archivos
+          cd archivos; find . -type f \( -name '*.exe' -o -name '*.dmg' \) -exec mv {} . \;
+          sha256sum *.exe *.dmg | tee SHA256SUMS.txt; [ "$(wc -l < SHA256SUMS.txt)" = 2 ]
+          gh release create "$VERSION" *.exe *.dmg SHA256SUMS.txt --target "$sha" --title "Cabina Studio ${VERSION#v}" --notes-file ../.github/notas-version.md
