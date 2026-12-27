@@ -1,8 +1,9 @@
 // Editor de pantallas divididas: qué entrada va en cada recuadro, dónde y con qué tamaño.
-import { $, h, field, select, openDialog, toast } from './dom.js';
+import { $, h, field, check, select, openDialog, toast } from './dom.js';
 import { icon } from './icons.js';
 import { dragRect, ITEM_FITS } from './lienzo.js';
 import { MAX_BOXES, SPLITS, cleanBox, splitBoxes } from './division.js';
+import { fxDialog, fxLabel } from './efectos-ui.js';
 
 const STORE = 'cabina.divisiones';
 const own = () => { try { return JSON.parse(localStorage[STORE] || '[]').slice(0, 40); } catch { return []; } };
@@ -18,7 +19,7 @@ const gallery = (onPick) => h('div', { class: 'gallery' },
 
 // Entradas con imagen que pueden ir en un recuadro; primero las que más se usan para esto.
 export const usable = (engine, id = '') => engine.sources.filter((s) => s.type !== 'mic' && s.id !== id && !engine.contains(s.id, id));
-const RANK = { camara: 0, llamada: 0, ndi: 0, flujo: 1, pantalla: 1, lista: 2, division: 4, rotulo: 5, color: 5 };
+const RANK = { set: 4, retardo: 4, diapositivas: 1, camara: 0, llamada: 0, ndi: 0, flujo: 1, pantalla: 1, lista: 2, division: 4, rotulo: 5, color: 5 };
 
 export function splitPicker(engine, close) {
   return [h('p', { class: 'note' }, 'Elige una disposición. Se rellena con tus entradas y después puedes cambiar cada recuadro.'), gallery(async (name, boxes) => {
@@ -29,8 +30,9 @@ export function splitPicker(engine, close) {
   })];
 }
 
-export function splitDialog(engine, s) {
-  const L = s.split; let sel = L.boxes[0]?.id || '';
+// Sirve también para los sets virtuales, que añaden lo suyo con extra: { title, left, right, over, render }.
+export function splitDialog(engine, s, extra = null) {
+  const L = s.split; let sel = (extra ? L.boxes.at(-1) : L.boxes[0])?.id || '';
   const touch = () => engine.changed();
   const cv = h('canvas', { width: 960, height: 540, 'aria-hidden': 'true' }); const ctx = cv.getContext('2d', { alpha: false });
   const box = h('div', { class: 'vbox', tabIndex: 0, role: 'group', 'aria-label': 'Recuadro seleccionado. Muévelo con las flechas' }, EDGES.map((e) => h('i', { class: `h-${e}`, 'data-edge': e })));
@@ -51,8 +53,9 @@ export function splitDialog(engine, s) {
     if (!item()) sel = L.boxes[0]?.id || '';
     const swap = (a, b) => { [L.boxes[a], L.boxes[b]] = [L.boxes[b], L.boxes[a]]; draw(); touch(); };
     list.replaceChildren(...L.boxes.map((b, i) => h('div', { class: b.id === sel ? 'on' : '', onclick: () => { if (sel !== b.id) { sel = b.id; draw(); } } },
-      h('b', { class: 'num' }, String(i + 1)), Object.assign(select(options(), b.src, (v) => { b.src = v; touch(); }), { ariaLabel: `Entrada del recuadro ${i + 1}`, className: 'src' }),
+      h('b', { class: 'num' }, String(i + 1)), Object.assign(select(options(), b.src, (v) => { b.src = v; sel = b.id; draw(); touch(); }), { ariaLabel: `Entrada del recuadro ${i + 1}`, className: 'src' }),
       small('↑', 'Llevar detrás', () => swap(i, i - 1), i === 0), small('↓', 'Traer delante', () => swap(i, i + 1), i === L.boxes.length - 1), small(icon('trash'), 'Quitar recuadro', () => { L.boxes.splice(i, 1); draw(); touch(); }))));
+
     const b = item(); nums = {};
     if (!b) { props.replaceChildren(h('p', { class: 'note' }, 'Añade un recuadro o elige una disposición.')); return place(); }
     const n = (k, label) => { const e = h('input', { type: 'number', step: 1, 'data-v': k, onchange: () => { if (e.value !== '') apply({ [k]: Number(e.value) }); touch(); } }); nums[k] = e; return field(label, e); };
@@ -61,7 +64,8 @@ export function splitDialog(engine, s) {
       h('div', { class: 'four' }, NUMS.map((k, i) => n(k, ['X %', 'Y %', 'Ancho %', 'Alto %'][i]))),
       h('div', { class: 'two' }, field('Encaje', select(Object.entries(ITEM_FITS), b.fit, (v) => { b.fit = v; touch(); })), slide('zoom', 'Acercar', 100, 500)),
       h('div', { class: 'two' }, slide('fx', 'Encuadre: izquierda a derecha', 0, 100), slide('fy', 'Encuadre: arriba a abajo', 0, 100)),
-      h('div', { class: 'three' }, slide('round', 'Esquinas', 0, 100), slide('border', 'Borde', 0, 20), field('Color del borde', h('input', { type: 'color', value: b.color, oninput: (e) => { b.color = e.target.value; }, onchange: touch }))));
+      h('div', { class: 'three' }, slide('round', 'Esquinas', 0, 100), slide('border', 'Borde', 0, 20), field('Color del borde', h('input', { type: 'color', value: b.color, oninput: (e) => { b.color = e.target.value; }, onchange: touch }))),
+      ...[extra?.over && check('Delante de la mesa', b.over, (v) => { b.over = v; touch(); }), engine.get(b.src)?.fx && h('button', { id: 'box-fx', onclick: () => fxDialog(engine, engine.get(b.src), () => splitDialog(engine, s, extra)) }, icon('fx'), extra && !engine.get(b.src).fx.key.on ? 'Quitar el fondo verde o azul' : fxLabel(engine.get(b.src)))].filter(Boolean));
     place();
   }
 
@@ -87,19 +91,19 @@ export function splitDialog(engine, s) {
   });
 
   const layouts = gallery((_n, boxes) => { const old = L.boxes.map((b) => b.src); L.boxes = boxes.map((b, i) => ({ ...b, src: old[i] || '' })); draw(); touch(); });
-  const close = openDialog(`Pantalla dividida «${s.name}»`, h('div', { class: 'edit2' },
-    h('div', { class: 'f' }, stage, h('h3', {}, 'Disposición'), layouts),
+  const close = openDialog(`${extra?.title || 'Pantalla dividida'} «${s.name}»`, h('div', { class: 'edit2' },
+    h('div', { class: 'f' }, stage, extra ? extra.left(() => { sel = L.boxes.at(-1)?.id || ''; draw(); }) : [h('h3', {}, 'Disposición'), layouts]),
     h('div', { class: 'f' }, field('Nombre', h('input', { value: s.name, maxLength: 60, oninput: (e) => { s.name = e.target.value || 'Entrada'; touch(); } })),
       h('h3', {}, 'Recuadros, de atrás a delante'), list,
       h('button', { id: 'box-add', onclick: () => { if (L.boxes.length >= MAX_BOXES) { toast(`Caben hasta ${MAX_BOXES} recuadros`); return; } const b = cleanBox({ x: 30, y: 30, w: 40, h: 40 }); L.boxes.push(b); sel = b.id; draw(); touch(); } }, icon('plus'), 'Añadir recuadro'),
-      props, h('h3', {}, 'Fondo'),
+      props, ...(extra ? extra.right() : [h('h3', {}, 'Fondo'),
       h('div', { class: 'two' }, field('Entrada de fondo', select([['', 'Solo color'], ...usable(engine, s.id).map((x) => [x.id, x.name])], L.backSrc, (v) => { L.backSrc = v; touch(); })), field('Color', h('input', { type: 'color', value: L.color, oninput: (e) => { L.color = e.target.value; }, onchange: touch }))),
-      field('En la salida vertical', select([['apilar', 'Apilar los recuadros'], ['igual', 'Mantener esta disposición']], L.tall, (v) => { L.tall = v; touch(); }))
+      field('En la salida vertical', select([['apilar', 'Apilar los recuadros'], ['igual', 'Mantener esta disposición']], L.tall, (v) => { L.tall = v; touch(); }))])
     )), [
-    h('button', { onclick: () => {
+    !extra && h('button', { onclick: () => {
       const name = s.name.slice(0, 40); localStorage[STORE] = JSON.stringify([...own().filter((t) => t.name !== name), { name, boxes: L.boxes.map(({ src, id, ...b }) => b) }]);
       toast(`Disposición «${name}» guardada. Aparece al añadir otra pantalla dividida.`);
     } }, 'Guardar disposición'), h('span', { class: 'grow' }), h('button', { class: 'accent', onclick: () => close() }, 'Listo')], 'wide');
   draw();
-  const timer = setInterval(() => { if (!stage.isConnected || !$('dlg').open) { clearInterval(timer); return; } engine.scene(ctx, s.id, 960, 540); if (!drag) place(); }, 66);
+  const timer = setInterval(() => { if (!stage.isConnected || !$('dlg').open) { clearInterval(timer); return; } if (extra) extra.render(ctx); else engine.scene(ctx, s.id, 960, 540); if (!drag) place(); }, 66);
 }

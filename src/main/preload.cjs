@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('cabina', {
   listClips: call('clip:list'),
   exportClip: call('clip:export'),
   trashClip: call('clip:trash'),
+  slidesOpen: call('slides:open'),
   webOpen: call('web:open'),
   webClose: call('web:close'),
   webReload: call('web:reload'),

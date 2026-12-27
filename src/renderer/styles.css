@@ -243,3 +243,12 @@ h3{margin:6px 0 0;font-size:12px;font-weight:600}
 .vside{display:grid;gap:12px}.vlist .on{background:var(--key)}.vlist .pick{flex:1;justify-content:flex-start;background:none;box-shadow:none;overflow:hidden;text-overflow:ellipsis}
 .vlist button:not(.pick){padding:5px 8px}.vprops{gap:12px}.four{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.wrap{flex-wrap:wrap}
 @media (max-width:760px){.edit2{grid-template-columns:1fr}.vedit{grid-template-columns:1fr}.vwrap{position:static;justify-self:center}}
+/* Efectos, sets virtuales y presentaciones */
+.fxv{margin:0}.fxv canvas{display:block;width:100%;aspect-ratio:16/9;background:#000}.fxv figcaption{font-size:12px;color:var(--dim);margin-top:4px}.fxv.raw{max-width:62%}.dropper{cursor:crosshair}
+.keyrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.keyrow .ck:last-child{margin-left:auto}.keyrow input[type=color]{width:44px}
+.edit2 details{border-top:1px solid var(--line)}.edit2 details>.f{padding:2px 0 10px;gap:9px}.edit2 summary{padding:8px 0;font-weight:600;cursor:pointer}.edit2 details.used summary::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--act);margin-left:8px;vertical-align:1px}
+.rng span{display:flex;justify-content:space-between}.rng output{font-variant-numeric:tabular-nums}.looks{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.edit2 details .join button{flex:1}
+.tile header .fxb{font-size:10.500px;font-weight:700;padding:0 5px}.tile header .fxb.on{background:var(--act);color:#fff}
+.gallery img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}.mini.own{display:grid;place-items:center}.mini.own .ico{width:28px;height:28px}
+.gallery.slides{max-height:300px;overflow:auto;padding:2px}.gallery.slides canvas{object-fit:contain;background:#000}
+.edit2 .chips .on{background:var(--act)}

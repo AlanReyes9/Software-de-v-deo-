@@ -3,15 +3,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { SLIDE_EXT } from './presentaciones.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.gif': 'image/gif', '.bmp': 'image/bmp',
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
-  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac'
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac',
+  '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.pdf': 'application/pdf'
 };
 export const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
+export { SLIDE_EXT };
 export const MEDIA_EXT = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac'];
 
 const allowed = new Set();
@@ -20,10 +23,12 @@ const allowed = new Set();
 export function allowMedia(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file)) return false;
   const ext = path.extname(file).slice(1).toLowerCase();
-  if (!IMAGE_EXT.includes(ext) && !MEDIA_EXT.includes(ext)) return false;
+  if (!IMAGE_EXT.includes(ext) && !MEDIA_EXT.includes(ext) && !SLIDE_EXT.includes(ext)) return false;
   allowed.add(path.normalize(file));
   return true;
 }
+
+export const isAllowed = (file) => typeof file === 'string' && allowed.has(path.normalize(file));
 
 export function parseRange(header, size) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header || '');
@@ -35,14 +40,16 @@ export function parseRange(header, size) {
   return { start, end };
 }
 
-export async function serve(request, root) {
+// extra: carpetas de bibliotecas que se sirven con su propio prefijo.
+export async function serve(request, root, extra = {}) {
   const url = new URL(request.url);
   let file;
   if (url.pathname === '/media') {
     file = path.normalize(url.searchParams.get('f') || '');
     if (!allowed.has(file)) return new Response('Prohibido', { status: 403 });
   } else {
-    file = path.join(root, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+    const [, first, rest] = /^\/([^/]+)\/(.*)$/.exec(url.pathname) || [];
+    if (Object.hasOwn(extra, first || '')) { root = extra[first]; file = path.join(root, decodeURIComponent(rest)); } else file = path.join(root, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
     if (!file.startsWith(root + path.sep)) return new Response('Prohibido', { status: 403 });
   }
   let st;

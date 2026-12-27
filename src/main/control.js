@@ -85,7 +85,7 @@ export function obsRequest(type, d, st, cmd) {
 
 const xml = (s) => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 const TF = (b) => (b ? 'True' : 'False');
-const VTYPE = { camara: 'Capture', mic: 'Audio', pantalla: 'Capture', lista: 'VideoList', imagen: 'Image', rotulo: 'GT', color: 'Colour', web: 'Browser', division: 'Colour', flujo: 'Stream', fotos: 'Photos' };
+const VTYPE = { camara: 'Capture', mic: 'Audio', pantalla: 'Capture', lista: 'VideoList', imagen: 'Image', rotulo: 'GT', color: 'Colour', web: 'Browser', division: 'Colour', flujo: 'Stream', fotos: 'Photos', diapositivas: 'PowerPoint', set: 'VirtualSet', retardo: 'Replay' };
 
 export function vmixXml(st) {
   const n = (id) => st.inputs.findIndex((i) => i.id === id) + 1;
@@ -123,6 +123,8 @@ export function vmixFunction(q, st, cmd) {
     Play: () => cmd({ cmd: 'media', id: need(), action: 'play' }), Pause: () => cmd({ cmd: 'media', id: need(), action: 'pause' }), PlayPause: () => cmd({ cmd: 'media', id: need(), action: 'toggle' }), Restart: () => cmd({ cmd: 'media', id: need(), action: 'restart' }), NextItem: () => cmd({ cmd: 'media', id: need(), action: 'next' }), PreviousItem: () => cmd({ cmd: 'media', id: need(), action: 'prev' }),
     SetText: () => { const f = q.get('SelectedName') || q.get('SelectedIndex') || '0'; cmd({ cmd: 'text', id: need(), field: f === '0' ? 'text' : f === '1' || /^sub/i.test(f) ? 'sub' : f, value: value ?? '' }); },
     StartCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'start' }), PauseCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'toggle' }), StopCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'reset' }), NextTitlePreset: () => cmd({ cmd: 'row', id: need(), d: 1 }), PreviousTitlePreset: () => cmd({ cmd: 'row', id: need(), d: -1 }),
+    NextPicture: () => cmd({ cmd: 'slide', id: need(), d: 1 }), PreviousPicture: () => cmd({ cmd: 'slide', id: need(), d: -1 }),
+    SelectIndex: () => { if (!(Number(value) >= 1)) throw new Error('Falta el número'); cmd({ cmd: 'pick', id: need(), i: Math.floor(Number(value)) - 1 }); },
     SetTransitionDuration1: () => cmd({ cmd: 'duration', value: Number(value) }), Snapshot: () => cmd({ cmd: 'photo' }), ReplaySaveLastSeconds: () => cmd({ cmd: 'clip', seconds: Number(value) || undefined })
   };
   function step(d) { const k = st.inputs.findIndex((i) => i.id === st.pvw); const i = st.inputs[(k + d + st.inputs.length) % st.inputs.length]; if (i) cmd({ cmd: 'preview', id: i.id }); }

@@ -6,6 +6,10 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 
 - **Entradas:** cámaras y capturadoras, micrófonos, pantalla o ventana, listas de vídeo y música, imágenes, pase de fotos, señales de red (RTMP, SRT, RTSP, HLS), chat en pantalla, títulos, color y plugins web.
 - **Pantallas divididas:** 13 disposiciones de hasta 9 recuadros, editables con el ratón (hasta 10). Un clic en un recuadro lo amplía a pantalla completa con la transición Fusión, y otro vuelve.
+- **Sets virtuales:** cinco platós en 3D, o tus propias imágenes, con pantallas, mesa delante de la persona y planos de cámara que se acercan solos.
+- **Efectos:** botón **FX** en cada entrada con imagen. Croma (fondo verde o azul), hacer transparente lo negro o lo blanco, brillo, contraste, saturación, tonos medios, temperatura, estilos, enfoque, desenfoque, pixelado, viñeta y recorte de bordes. Se copian de una entrada a otra.
+- **PowerPoint y PDF:** diapositivas con botones, teclado o mando de presentaciones, y miniaturas para saltar a cualquiera.
+- **Retardo de vídeo:** cualquier entrada, o el programa entero, con su sonido, de 1 a 120 segundos más tarde.
 - **Titulador:** plantillas de tercios, pantallas completas, cintas, relojes, marcadores y avisos. Textos, cajas, imágenes, colores, animación, lista de nombres y CSV.
 - **Comentarios:** lee a la vez los chats de YouTube, Twitch, Kick, TikTok y Facebook, y pone el que elijas en pantalla.
 - **NDI:** recibe cámaras y programas NDI de la red, con sonido y luz de aviso, y envía el programa horizontal o vertical por NDI.
@@ -61,6 +65,10 @@ En YouTube, Twitch, Kick y TikTok basta la dirección o el nombre del canal. Se 
 - **TikTok** se lee con [tiktok-live-connector](https://github.com/zerodytrash/TikTok-Live-Connector), que usa el servicio externo Euler Stream; recibe el nombre de la cuenta.
 - **Facebook** exige un token de acceso de la página. Se guarda cifrado en el equipo cuando el sistema lo permite.
 
+## Presentaciones
+
+Un PDF se abre directamente. Los archivos de PowerPoint (`.pptx`, `.ppt`, `.pps`), `.odp` y Keynote se convierten con el programa que haya en el equipo: PowerPoint, Keynote (gratuito en la App Store) o LibreOffice. En Mac hay que permitir que Cabina controle esa aplicación cuando el sistema lo pregunte. Son diapositivas fijas: no se conservan las animaciones ni los vídeos que lleven dentro. Si no hay ninguno de esos programas, exporta la presentación a PDF.
+
 ## Videollamadas y NDI
 
 - Las llamadas son directas entre los dos equipos (WebRTC) y usan los servidores públicos de [VDO.Ninja](https://vdo.ninja) para encontrarse; necesitan internet y dependen de ese servicio. Quien tenga el enlace puede entrar. El enlace se guarda en el archivo de sesión.
@@ -82,5 +90,6 @@ npm run dist        # crea el instalador
 |---|---|
 | `src/main` | Ventanas, FFmpeg, clips, plugins web, control externo, NDI (en un proceso aparte) y PTZ |
 | `src/renderer` | Interfaz, motor de mezcla, audio |
+| `tools` | `platos.py` genera con Blender las imágenes de los sets virtuales |
 
-FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. El módulo de VDO.Ninja (`src/renderer/vendor`) usa licencia MPL 2.0. `tiktok-live-connector` queda fijado en la 2.4.0, con licencia MIT: las versiones posteriores usan AGPL. La tipografía Barlow usa licencia OFL.
+FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. El módulo de VDO.Ninja (`src/renderer/vendor`) usa licencia MPL 2.0. `tiktok-live-connector` queda fijado en la 2.4.0, con licencia MIT: las versiones posteriores usan AGPL. `pdfjs-dist`, de Mozilla, usa licencia Apache 2.0. La tipografía Barlow usa licencia OFL.

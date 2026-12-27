@@ -3,6 +3,10 @@ import { Call, token } from './calls.js';
 import { cleanPtz } from './ptz-ui.js';
 import { boxesFor, cleanSplit } from './division.js';
 import { extraSources } from './fuentes-extra.js';
+import { cleanFx, drawFlat, dropFx, fxOn, withFx } from './efectos.js';
+import { setSource } from './sets.js';
+import { delaySource } from './retardo.js';
+import { slideSource } from './diapositivas.js';
 import { FONT, cleanDoc, drawTitle, fields, findField, fromOld, fromTemplate, clock } from './titulos.js';
 
 export { clock };
@@ -24,6 +28,7 @@ function blurred(img, iw, ih, src) {
 }
 function place(ctx, img, iw, ih, w, h, src) {
   if (!iw || !ih) return;
+  if (src.fx && fxOn(src.fx)) img = withFx(img, iw, ih, src);
   const tall = h >= w;
   const box = src.box; // encuadre propio dentro del lienzo vertical
   // Tamaño y encuadre de la imagen para un recuadro dado.
@@ -66,6 +71,7 @@ function card(ctx, w, h, title, sub, color = '#8fa3b8') {
   if (sub) { ctx.font = `${h * 0.045}px ${FONT}`; ctx.fillText(sub, w / 2, mid + h * 0.08, w * 0.9); }
 }
 
+const FLAT = new Set(['rotulo', 'division', 'set', 'color', 'chat']);
 class Source {
   constructor(engine, cfg) {
     this.engine = engine;
@@ -74,13 +80,14 @@ class Source {
     this.name = cfg.name || 'Entrada';
     this.fit = cfg.fit || 'ajustar';
     this.mirror = !!cfg.mirror;
-    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', ndi: 'llenar', llamada: 'llenar', flujo: 'desenfoque', fotos: 'desenfoque', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
+    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', ndi: 'llenar', llamada: 'llenar', flujo: 'desenfoque', fotos: 'desenfoque', diapositivas: 'desenfoque', retardo: 'desenfoque', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
     this.vFocus = cfg.vFocus ?? 50;
     this.layerPos = cfg.layerPos || 'completa';
     this.layerSize = cfg.layerSize || 30;
     this.pip = cleanPip(cfg.pip);
     this.audio = { db: 0, mute: false, afv: true, ...cfg.audio, solo: false };
     if (cfg.type === 'camara' || cfg.type === 'ndi') this.ptz = cleanPtz(cfg.ptz);
+    if (cfg.type !== 'mic') this.fx = cleanFx(cfg.fx);
     this.error = '';
     this.frozen = null;
     this.box = null;
@@ -88,24 +95,28 @@ class Source {
   get hasAudio() { return this.engine.mixer.channels.has(this.id); }
   get transparent() { return false; }
   async start() {}
-  stop() { this.engine.mixer.remove(this.id); }
+  stop() { this.engine.mixer.remove(this.id); dropFx(this); }
   onAir() {}
   offAir() {}
   paint(ctx, w, h) { card(ctx, w, h, this.name); }
   draw(ctx, w, h) {
     if (this.frozen) place(ctx, this.frozen, this.frozen.width, this.frozen.height, w, h, this);
     else if (this.error) card(ctx, w, h, this.name, this.error, '#ff9d8a');
+    // Lo que no es una única imagen (títulos, divididas, sets…) se dibuja entero y después recibe los efectos.
+    else if (FLAT.has(this.type) && fxOn(this.fx)) drawFlat(ctx, w, h, this, (c) => this.paint(c, w, h));
     else this.paint(ctx, w, h);
   }
   toggleFreeze() {
     if (this.frozen) { this.frozen = null; return; }
     const c = canvas(this.engine.w, this.engine.h);
-    this.draw(c.getContext('2d'), c.width, c.height);
+    // Se congela sin efectos: así se pueden seguir cambiando sobre la imagen detenida.
+    const { fx } = this; this.fx = null;
+    try { this.draw(c.getContext('2d'), c.width, c.height); } finally { this.fx = fx; }
     this.frozen = c;
   }
   base() {
     const { db, mute, afv } = this.audio;
-    return { id: this.id, type: this.type, name: this.name, fit: this.fit, mirror: this.mirror, vFit: this.vFit, vFocus: this.vFocus, layerPos: this.layerPos, layerSize: this.layerSize, pip: { ...this.pip }, audio: { db, mute, afv }, ...(this.ptz ? { ptz: structuredClone(this.ptz) } : {}) };
+    return { id: this.id, type: this.type, name: this.name, fit: this.fit, mirror: this.mirror, vFit: this.vFit, vFocus: this.vFocus, layerPos: this.layerPos, layerSize: this.layerSize, pip: { ...this.pip }, audio: { db, mute, afv }, ...(this.ptz ? { ptz: structuredClone(this.ptz) } : {}), ...(this.fx ? { fx: structuredClone(this.fx) } : {}) };
   }
   toJSON() { return this.base(); }
 }
@@ -616,7 +627,7 @@ class Motor extends LiveSource {
   paint(ctx, w, h) { if (this.el?.readyState >= 2) super.paint(ctx, w, h); else card(ctx, w, h, this.name, this.error || 'Iniciando el motor OBS…'); }
 }
 
-const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, division: Split, color: Color, ...extraSources({ Source, place, card, mediaUrl }) };
+const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, division: Split, color: Color, ...extraSources({ Source, place, card, mediaUrl }), set: setSource({ Source, card, mediaUrl }), retardo: delaySource({ Source, place, card }), diapositivas: slideSource({ Source, place, card, mediaUrl }) };
 export const createSource = (engine, cfg) => {
   if (!TYPES[cfg.type]) throw new Error(`Tipo de entrada desconocido: ${cfg.type}`);
   return new TYPES[cfg.type](engine, cfg);

@@ -13,17 +13,14 @@ Programa de vídeo en directo y grabación, con NDI, cámaras PTZ, videollamadas
 El instalador no está firmado. Si aparece SmartScreen, pulsa **Más información → Ejecutar de todas formas**.
 
 ## Novedades
-- **Multistream:** panel nuevo con todos tus destinos (YouTube, Facebook, Twitch, Kick, TikTok, Instagram, X, LinkedIn u otro servidor RTMP o SRT). Arráncalos juntos o por separado.
-- **Comentarios:** lee a la vez los chats de YouTube, Twitch, Kick, TikTok y Facebook. **Al aire** pone un comentario en la transmisión.
-- **Pantallas divididas:** 13 disposiciones editables. Pulsa el nombre de un recuadro y se amplía hasta llenar la pantalla; púlsalo otra vez y vuelve.
-- **Transiciones:** cuatro botones configurables, con Fusión, Zoom, Deslizar, Cortinilla y otras.
-- **Titulador:** plantillas de tercios, pantallas completas, cintas, relojes, marcadores y avisos, con editor, animaciones, lista de nombres y CSV.
-- **Entradas nuevas:** señal de red (RTMP, SRT, RTSP, HLS), repetición a cámara lenta, pase de fotos y chat en pantalla.
-- **Interfaz nueva:** gris neutro y compacta, con color solo para la señal.
+- **Sets virtuales:** cinco platós en 3D (informativo, entrevista, loft, deportes y presentación) o tus propias imágenes. Cada uno trae planos de cámara: pulsa **General**, **Medio** o **Corto** y se acerca solo.
+- **Efectos en las entradas:** botón **FX** en cada una. Elimina el fondo verde o azul (croma), hace transparente lo negro o lo blanco, y ajusta color, enfoque, desenfoque, pixelado, viñeta y recorte. Hay estilos listos y se pueden copiar de una entrada a otra.
+- **PowerPoint y PDF:** pasa las diapositivas con los botones de la entrada, con Av Pág y Re Pág o con un mando de presentaciones.
+- **Retardo de vídeo:** muestra una entrada, o el programa entero, con su sonido, de 1 a 120 segundos más tarde.
 
 ## Antes de tu directo
-- Cada destino suma subida: el panel Multistream calcula cuánta necesitas.
-- TikTok solo da clave de emisión a algunas cuentas. Sus comentarios se leen a través de un servicio externo, Euler Stream, que recibe el nombre de la cuenta.
-- Facebook pide un token de acceso de tu página para leer comentarios. Esa lectura no se ha podido probar con una página real.
-- La lectura de YouTube, Kick y TikTok no es oficial: puede fallar si cambian su página.
+- Para usar un set virtual necesitas una tela verde o azul bien iluminada detrás de la persona.
+- Un PowerPoint se convierte con PowerPoint, Keynote o LibreOffice, así que hace falta tener uno instalado. Un PDF se abre siempre. Las animaciones y los vídeos dentro de las diapositivas no se conservan.
+- La conversión con PowerPoint y con Keynote no se ha podido probar, porque no los tenemos en los equipos de prueba. Con LibreOffice sí. Si falla, exporta a PDF.
+- El retardo guarda imagen todo el tiempo mientras la entrada exista: quítala cuando no la uses.
 - El rendimiento con tu tarjeta gráfica no se ha podido medir. Haz una prueba antes de un directo.

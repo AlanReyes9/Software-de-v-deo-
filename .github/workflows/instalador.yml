@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         sistema: [windows-latest, macos-15-intel]
-        prueba: [run, nuevo, estudio, lienzo, red, obs, rendimiento, camara]
+        prueba: [run, nuevo, estudio, platos, lienzo, red, obs, rendimiento, camara]
     name: ${{ matrix.prueba }} (${{ matrix.sistema }})
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
@@ -32,6 +32,11 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm test
       - run: node -e "require('fs').mkdirSync('capturas',{recursive:true})"
+      # Para comprobar la conversión de PowerPoint: en estas máquinas no hay Office ni Keynote.
+      - if: matrix.prueba == 'platos'
+        run: ${{ runner.os == 'macOS' && 'brew install --cask libreoffice' || 'choco install libreoffice-fresh -y --no-progress' }}
+        timeout-minutes: 7
+        continue-on-error: true
       - if: matrix.prueba == 'obs'
         shell: bash
         run: bash .github/plugin-prueba.sh
@@ -97,6 +102,12 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: ${{ runner.os == 'macOS' && 'sudo -E env "PATH=$PATH"' || '' }} node test/e2e/red.mjs ndi
+        env:
+          CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
+      - name: Presentaciones, croma y sets en el programa empaquetado
+        if: always()
+        timeout-minutes: 5
+        run: node test/e2e/platos.mjs diapositivas && node test/e2e/platos.mjs set
         env:
           CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
       # Plugin real publicado por su autor: .dll y .zip en Windows, .pkg en Mac.

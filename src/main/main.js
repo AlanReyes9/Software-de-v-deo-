@@ -6,7 +6,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { Outputs } from './outputs.js';
-import { serve, allowMedia, IMAGE_EXT, MEDIA_EXT } from './files.js';
+import { serve, allowMedia, isAllowed, IMAGE_EXT, MEDIA_EXT, SLIDE_EXT } from './files.js';
+import { Slides } from './presentaciones.js';
 import { Clips } from './clips.js';
 import { WebSources } from './web-sources.js';
 import { Control } from './control.js';
@@ -24,6 +25,7 @@ const rendererRoot = path.join(here, '..', 'renderer');
 const systemFfmpeg = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((f) => process.platform === 'linux' && fs.existsSync(f));
 const ffmpegPath = process.env.CABINA_FFMPEG || systemFfmpeg || createRequire(import.meta.url)('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
 const ORIGIN = 'cabina://app';
+const LIBS = { pdfjs: path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')) };
 
 if (process.env.CABINA_USER_DATA) app.setPath('userData', process.env.CABINA_USER_DATA);
 
@@ -154,7 +156,7 @@ async function resolveEncoder(pref) {
 /* ---------- Sesiones ---------- */
 function allowSessionMedia(data) {
   for (const i of data?.inputs || []) {
-    if (i.path) allowMedia(i.path);
+    for (const f of [i.path, i.back, i.front]) if (f) allowMedia(f);
     for (const it of i.items || []) allowMedia(it.path);
     for (const e of i.doc?.els || []) if (e.src) allowMedia(e.src);
   }
@@ -236,9 +238,14 @@ function registerIpc() {
   handle('media:pick', async (kind, multi) => {
     const r = await dialog.showOpenDialog(win, {
       properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
-      filters: [kind === 'image' ? { name: 'Imágenes', extensions: IMAGE_EXT } : { name: 'Vídeo y audio', extensions: MEDIA_EXT }]
+      filters: [kind === 'image' ? { name: 'Imágenes', extensions: IMAGE_EXT } : kind === 'slides' ? { name: 'Presentaciones', extensions: SLIDE_EXT } : { name: 'Vídeo y audio', extensions: MEDIA_EXT }]
     });
     return r.canceled ? [] : r.filePaths.filter(allowMedia).map((p) => ({ path: p, name: path.basename(p, path.extname(p)) }));
+  });
+  const slides = new Slides(path.join(app.getPath('userData'), 'diapositivas'));
+  handle('slides:open', async (file, again) => {
+    if (!isAllowed(file) || !SLIDE_EXT.includes(path.extname(file).slice(1).toLowerCase())) throw new Error('Archivo no autorizado');
+    const pdf = await slides.open(file, again === true); allowMedia(pdf); return pdf;
   });
   handle('screens:list', async () => {
     const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } }).catch(() => []);
@@ -427,7 +434,7 @@ const knownSessions = new Set();
 /* ---------- Ventanas ---------- */
 function setupSession() {
   const ses = session.defaultSession;
-  ses.protocol.handle('cabina', (req) => { const u = new URL(req.url); return u.pathname === '/flujo' ? flows.response(u.searchParams.get('i')) : serve(req, rendererRoot); });
+  ses.protocol.handle('cabina', (req) => { const u = new URL(req.url); return u.pathname === '/flujo' ? flows.response(u.searchParams.get('i')) : serve(req, rendererRoot, LIBS); });
   const ok = new Set(['media', 'display-capture', 'fullscreen', 'speaker-selection', 'local-fonts']);
   const isOurs = (u) => String(u || '').startsWith(ORIGIN);
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(isOurs(wc?.getURL()) && ok.has(perm)));

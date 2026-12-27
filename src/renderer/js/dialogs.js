@@ -7,6 +7,10 @@ import { VFITS } from './sources.js';
 import { splitDialog, splitPicker } from './division-ui.js';
 import { titleDialog, titlePicker } from './titulos-ui.js';
 import { hardwareH264 } from './capture.js';
+import { fxDialog, fxLabel } from './efectos-ui.js';
+import { setDialog, setPicker } from './sets-ui.js';
+import { slideGrid } from './diapositivas-ui.js';
+import { DELAY } from './retardo.js';
 import { PIP_SHAPES, PIP_DEFAULT, drawPip, pipMove, pipRect } from './pip.js';
 
 const desk = window.cabina;
@@ -26,7 +30,7 @@ async function devices() {
 export async function pickFiles(kind, multi) {
   if (desk) return desk.pickMedia(kind, multi);
   return new Promise((resolve) => {
-    const i = h('input', { type: 'file', multiple: multi, accept: kind === 'image' ? 'image/*' : 'video/*,audio/*' });
+    const i = h('input', { type: 'file', multiple: multi, accept: kind === 'image' ? 'image/*' : kind === 'slides' ? '.pdf' : 'video/*,audio/*' });
     i.onchange = () => resolve([...i.files].map((f) => ({ name: f.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(f), path: '' })));
     i.oncancel = () => resolve([]);
     i.click();
@@ -35,8 +39,8 @@ export async function pickFiles(kind, multi) {
 
 const KINDS = [
   ['camara', 'Cámara', 'cam'], ['llamada', 'Videollamada', 'user'], ['ndi', 'NDI', 'network'], ['flujo', 'Señal de red', 'live'], ['mic', 'Audio', 'mic'], ['pantalla', 'Pantalla o ventana', 'screen'],
-  ['lista', 'Vídeo o lista', 'film'], ['repeticion', 'Repetición', 'replay'], ['imagen', 'Imagen', 'image'], ['fotos', 'Fotos', 'photos'], ['color', 'Color o barras', 'bars'],
-  ['division', 'Pantalla dividida', 'split'], ['rotulo', 'Título', 'title'], ['chat', 'Chat en pantalla', 'chat'], ['web', 'Navegador web', 'web'], ['motor', 'Plugins de OBS', 'plugin']
+  ['lista', 'Vídeo o lista', 'film'], ['repeticion', 'Repetición', 'replay'], ['imagen', 'Imagen', 'image'], ['fotos', 'Fotos', 'photos'], ['diapositivas', 'PowerPoint o PDF', 'slides'], ['color', 'Color o barras', 'bars'],
+  ['division', 'Pantalla dividida', 'split'], ['set', 'Set virtual', 'set'], ['retardo', 'Retardo de vídeo', 'delay'], ['rotulo', 'Título', 'title'], ['chat', 'Chat en pantalla', 'chat'], ['web', 'Navegador web', 'web'], ['motor', 'Plugins de OBS', 'plugin']
 ];
 
 const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(cleanError(e), true); } };
@@ -71,7 +75,13 @@ export function addDialog(engine, first = 'camara') {
       const s = await engine.add({ type: 'lista', name: 'Repetición', items: [], replay: true, rate: 0.5, loop: false });
       editDialog(engine, s);
     } else if (type === 'division') pane('pantalla dividida', splitPicker(engine, close));
-    else if (type === 'rotulo') pane('título', titlePicker(engine, close));
+    else if (type === 'set') pane('set virtual', setPicker(engine, close));
+    else if (type === 'retardo') delayPane(engine, pane, close);
+    else if (type === 'diapositivas') {
+      pane('PowerPoint o PDF', filesHint('Elige una presentación. Los archivos de PowerPoint se convierten con el PowerPoint, Keynote o LibreOffice que tengas instalado; un PDF se abre directamente. Las animaciones dentro de cada diapositiva no se conservan.', type));
+      const [f] = await pickFiles('slides', false);
+      if (f) { close(); await engine.add({ type, ...f }); }
+    } else if (type === 'rotulo') pane('título', titlePicker(engine, close));
     else if (type === 'flujo') await flowDialog(engine);
     else if (type === 'pantalla') await screenDialog(engine);
     else if (type === 'web') webDialog(engine);
@@ -237,7 +247,17 @@ async function screenDialog(engine, source) {
   ]);
 }
 
+const delaySrc = (engine, s) => [['', 'Todo el programa'], ...engine.sources.filter((x) => x.id !== s?.id && !['mic', 'retardo'].includes(x.type)).map((x) => [x.id, x.name])];
+const delayTime = (value, onchange) => h('input', { type: 'number', id: 'delay-s', min: DELAY.min, max: DELAY.max, step: 0.5, value, onchange });
+function delayPane(engine, pane, close) {
+  const cfg = { src: engine.pvwId && delaySrc(engine).some(([v]) => v === engine.pvwId) ? engine.pvwId : '', seconds: 5 };
+  pane('retardo de vídeo', [h('p', { class: 'note' }, 'Muestra otra entrada, con su sonido, unos segundos más tarde. Sirve para repetir una jugada sin cortar o para igualar una cámara que llega antes que las demás.'),
+    h('div', { class: 'two' }, field('Qué se retrasa', Object.assign(select(delaySrc(engine), cfg.src, (v) => { cfg.src = v; }), { id: 'delay-src' })), field('Segundos de retardo', delayTime(cfg.seconds, (e) => { cfg.seconds = Number(e.target.value); })))
+  ], [h('button', { onclick: () => close() }, 'Cancelar'), h('button', { class: 'accent', id: 'ok', onclick: run(async () => { close(); await engine.add({ type: 'retardo', name: `Retardo de ${engine.get(cfg.src)?.name || 'programa'}`.slice(0, 60), ...cfg }); }) }, 'Añadir')]);
+}
+
 export async function editDialog(engine, s) {
+  if (s.type === 'set') { setDialog(engine, s); return; }
   if (s.type === 'division') { splitDialog(engine, s); return; }
   if (s.type === 'rotulo') { titleDialog(engine, s); return; }
   const touch = () => engine.changed();
@@ -268,6 +288,9 @@ export async function editDialog(engine, s) {
     }), { id: 'ptz-proto' })), net);
   }
   if (s.type === 'pantalla') body.push(h('button', { onclick: run(() => screenDialog(engine, s)) }, 'Elegir otra pantalla o ventana'));
+  if (s.type === 'retardo') body.push(h('div', { class: 'two' }, field('Qué se retrasa', select(delaySrc(engine, s), s.src, (v) => s.use(v))), field('Segundos de retardo', delayTime(s.seconds, (e) => { s.set(e.target.value); e.target.value = s.seconds; }))),
+    h('p', { class: 'note' }, `De ${DELAY.min} a ${DELAY.max} segundos. Mientras esta entrada exista, Cabina guarda la imagen sin parar, así que quítala cuando no la uses.`));
+  if (s.type === 'diapositivas') body.push(slideGrid(s, run));
   if (s.type === 'imagen') body.push(h('button', { onclick: run(async () => { const [f] = await pickFiles('image', false); if (f) { s.path = f.path; s.url = f.url || `/media?f=${encodeURIComponent(f.path)}`; await s.start(); touch(); } }) }, 'Cambiar imagen'));
   if (s.type === 'color') body.push(check('Barras de color', s.bars, set('bars')), field('Color', input('color', { type: 'color' })));
   if (s.type === 'flujo') body.push(h('button', { onclick: run(() => flowDialog(engine, s)) }, 'Cambiar dirección o forma de recepción'));
@@ -333,6 +356,7 @@ export async function editDialog(engine, s) {
       field('Al usarla como capa', select([['completa', 'Pantalla completa'], ['sup-izq', 'Arriba a la izquierda'], ['sup-der', 'Arriba a la derecha'], ['inf-izq', 'Abajo a la izquierda'], ['inf-der', 'Abajo a la derecha']], s.layerPos, set('layerPos'))),
       field('Tamaño de la capa (%)', h('input', { type: 'number', min: 5, max: 90, value: s.layerSize, oninput: (e) => { s.layerSize = Math.max(5, Math.min(90, Number(e.target.value) || 30)); } }))));
   }
+  if (s.fx) body.push(h('button', { id: 'fx-open', onclick: () => fxDialog(engine, s, () => editDialog(engine, s)) }, icon('fx'), fxLabel(s)));
   if (s.type !== 'mic') body.push(h('button', { onclick: () => pipDialog(engine, s) }, 'Configurar imagen dentro de imagen (PiP)'));
   openDialog(`Ajustar «${s.name}»`, body);
 }

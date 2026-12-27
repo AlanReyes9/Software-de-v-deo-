@@ -5,7 +5,7 @@ export const MAX_BOXES = 10; // las mismas capas por entrada que ofrece vMix
 const hex = (c, def) => (/^#[0-9a-f]{6}$/i.test(c) ? c : def);
 const num = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
 
-export const cleanBox = (b = {}) => ({ ...cleanItem({ fit: 'llenar', ...b, src: b.src || '-' }), src: String(b.src || ''), border: num(b.border ?? 0, 0, 20, 0), color: hex(b.color, '#ffffff') });
+export const cleanBox = (b = {}) => ({ ...cleanItem({ fit: 'llenar', ...b, src: b.src || '-' }), src: String(b.src || ''), over: !!b.over, border: num(b.border ?? 0, 0, 20, 0), color: hex(b.color, '#ffffff') });
 export function cleanSplit(d = {}) {
   return {
     color: hex(d.color, '#10151c'), backSrc: String(d.backSrc || ''), tall: d.tall === 'igual' ? 'igual' : 'apilar',

@@ -40,4 +40,10 @@ await page.click('#f-add'); await page.click('[data-type=lista]');
   await measure('vídeo 720p grabando');
   console.log('Codificador:', await page.evaluate(async () => JSON.stringify(await navigator.mediaCapabilities.encodingInfo({ type: 'webrtc', video: { contentType: 'video/H264', width: 1280, height: 720, bitrate: 12e6, framerate: 30 } }).then((i) => ({ fluido: i.smooth, eficiente: i.powerEfficient })).catch((e) => e.message))));
   await page.click('#f-rec', { force: true }); await page.waitForTimeout(2000);
+  // Lo más pesado de la 0.6.0: vídeo con croma dentro de un set virtual, y el retardo guardando el programa.
+  await page.evaluate(async () => { const e = cabinaEngine; const v = e.sources[0]; v.fx.key.on = true; const s = await e.add({ type: 'set', name: 'Set', set: 'informativo' }); s.split.boxes.forEach((b) => { b.src = v.id; }); e.cut(s.id); });
+  await measure('set virtual con croma');
+  await page.evaluate(() => cabinaEngine.add({ type: 'retardo', name: 'Retardo', seconds: 3 })); await page.waitForTimeout(5000);
+  await measure('set virtual con croma y retardo');
+  console.log('Retardo pedido 3 s, real:', JSON.stringify(await page.evaluate(async () => { const s = cabinaEngine.sources.at(-1); const out = []; for (let i = 0; i < 8; i++) { await new Promise((r) => { setTimeout(r, 400); }); out.push(s.frame ? Math.round(performance.now() - s.frame.timestamp / 1000) : null); } return { codec: s.codec, ms: out }; })));
 } finally { await app.close().catch(() => {}); }

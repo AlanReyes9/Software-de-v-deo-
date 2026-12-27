@@ -1,3 +1,5 @@
+import { fxDialog } from './efectos-ui.js';
+import { fxOn } from './efectos.js';
 import { $, h, toast, openDialog, cleanError } from './dom.js';
 import { Engine, LAYERS } from './engine.js';
 import { TRANSITIONS } from './transitions.js';
@@ -91,8 +93,8 @@ const adAuto = h('button', { title: 'Repite la lista al aire e inserta la public
 $('ads').append(adList, adCount, 'anuncios', h('div', { class: 'join' }, adArm, adNow), adAuto, h('label', { class: 'auto-only' }, 'cada', adEvery, 'temas'), adInfo);
 
 /* ---------- Entradas ---------- */
-const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['division', 'Divididas'], ['rotulo', 'Títulos'], ['web', 'Web y plugins']];
-const TAB_OF = { motor: 'web', ndi: 'camara', flujo: 'camara', pantalla: 'camara', imagen: 'lista', fotos: 'lista', color: 'lista', chat: 'rotulo' };
+const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['division', 'Escenas'], ['rotulo', 'Títulos'], ['web', 'Web y plugins']];
+const TAB_OF = { motor: 'web', ndi: 'camara', flujo: 'camara', pantalla: 'camara', imagen: 'lista', fotos: 'lista', color: 'lista', chat: 'rotulo', set: 'division', retardo: 'lista', diapositivas: 'lista' };
 $('tabs').append(...TABS.map(([k, n]) => h('button', { 'data-tab': k, onclick: () => { filter = k; render(); } }, n)));
 
 const tiles = new Map();
@@ -103,18 +105,22 @@ function makeTile(s) {
   const cut = btn('Corte', () => engine.cut(s.id), 'cutb', 'Sacar al aire directamente');
   const timed = s.type === 'rotulo';
   const act = s.type === 'lista' ? btn('', () => s.toggle()) : timed ? btn('Reloj', () => { s.run(); engine.changed(); }, '', 'Poner en marcha o pausar el reloj') : btn('Congelar', () => { s.toggleFreeze(); engine.changed(); }, '', 'Detener la imagen');
-  const rows = timed ? h('div', { class: 'row rows' }, btn(icon('left'), () => { s.useRow(s.row - 1); }, '', 'Texto anterior de la lista'), h('span'), btn(icon('right'), () => { s.useRow(s.row + 1); }, '', 'Texto siguiente de la lista')) : null;
+  const pages = s.type === 'diapositivas' || s.type === 'fotos'; const what = timed ? 'Texto' : s.type === 'fotos' ? 'Foto' : 'Diapositiva';
+  const turn = (d) => { if (timed) s.useRow(s.row + d); else { s.go(d); engine.changed(); } };
+  const rows = timed || pages ? h('div', { class: 'row rows' }, btn(icon('left'), () => turn(-1), '', `${what} anterior`), h('span'), btn(icon('right'), () => turn(1), '', `${what} siguiente`)) : null;
   // Cada recuadro de una pantalla dividida se amplía al programa entero con un toque.
-  const chips = s.type === 'division' ? h('div', { class: 'row chips' }) : null;
+  // Los de un set virtual son sus planos de cámara.
+  const chips = s.type === 'division' || s.type === 'set' ? h('div', { class: 'row chips' }) : null;
   const layers = Array.from({ length: LAYERS }, (_, i) => btn(String(i + 1), () => engine.toggleLayer(i, s.id), '', `Capa ${i + 1} sobre el programa`));
   const pip = btn('PiP', () => engine.togglePip(s.id), 'pipb', 'Poner o quitar como recuadro dentro del programa');
   const pipCfg = btn(icon('gear'), () => pipDialog(engine, s), 'pipc', 'Configurar el recuadro PiP');
   pipCfg.setAttribute('aria-label', 'Configurar PiP');
   const snd = btn('Audio', () => { s.audio.mute = !s.audio.mute; engine.changed(); }, 'snd', 'Silenciar o activar');
+  const fxb = s.fx ? h('button', { onclick: () => fxDialog(engine, s), class: 'fxb', title: 'Efectos: croma, color, enfoque…', 'aria-label': 'Efectos' }, 'FX') : null;
   const root = h('article', { class: 'tile' },
     h('header', {}, num, name,
       h('button', { onclick: () => engine.move(s.id, -1), 'aria-label': 'Mover antes', title: 'Mover antes', class: 'quiet' }, icon('left')), h('button', { onclick: () => engine.move(s.id, 1), 'aria-label': 'Mover después', title: 'Mover después', class: 'quiet' }, icon('right')),
-      h('button', { onclick: () => editDialog(engine, s), 'aria-label': 'Ajustar entrada', class: 'edit' }, icon('gear')),
+      fxb, h('button', { onclick: () => editDialog(engine, s), 'aria-label': 'Ajustar entrada', class: 'edit' }, icon('gear')),
       h('button', { onclick: () => removeInput(s), 'aria-label': 'Quitar entrada' }, icon('close'))),
     cv,
     chips, rows,
@@ -128,12 +134,14 @@ function makeTile(s) {
       act.hidden = !s.doc.els.some((e) => TIMED.includes(e.source)); act.classList.toggle('on', s.running);
       rows.hidden = !s.rows.length; rows.children[1].textContent = `${s.row + 1 || '–'} de ${s.rows.length}`;
     } else act.classList.toggle('on', !!s.frozen);
-    if (chips) {
+    if (pages) rows.children[1].textContent = s.type === 'fotos' ? (s.items.length ? `${s.index + 1} de ${s.items.length}` : '–') : s.title;
+    if (s.type === 'set') chips.replaceChildren(...s.shots.map((k, n) => h('button', { class: s.shot === n ? 'on' : '', 'data-shot': n, title: `Llevar la cámara del set a «${k.name}»`, onclick: () => s.go(n) }, k.name)));
+    else if (chips) {
       const list = s.split.boxes.filter((b) => b.src && engine.get(b.src)); chips.hidden = !list.length;
       chips.replaceChildren(...list.map((b) => { const c = engine.get(b.src); return h('button', { class: engine.airId === c.id ? 'on' : '', 'data-box': c.id, title: `Ampliar «${c.name}» a pantalla completa, o volver a la pantalla dividida`, onclick: () => engine.expand(s.id, c.id) }, c.name); }));
     }
     layers.forEach((b, k) => b.classList.toggle('on', engine.layers[k].on && engine.layers[k].id === s.id));
-    pip.classList.toggle('on', engine.hasPip(s.id));
+    pip.classList.toggle('on', engine.hasPip(s.id)); fxb?.classList.toggle('on', fxOn(s.fx));
     snd.hidden = !s.hasAudio; snd.classList.toggle('off', s.audio.mute); setLabel(snd, s.audio.mute ? 'mute' : 'sound', ''); snd.setAttribute('aria-label', s.audio.mute ? 'Activar audio' : 'Silenciar');
     root.hidden = filter !== 'todo' && (TAB_OF[s.type] || s.type) !== filter;
   } };
@@ -459,6 +467,9 @@ const COMMANDS = {
   text: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') s.set(String(c.field).replace(/\.Text$/i, ''), String(c.value).slice(0, 2000)); },
   clock: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') { if (c.action === 'reset') { s.reset(); s.run(false); } else s.run(c.action === 'start' ? true : undefined); } },
   row: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') s.useRow(s.row + c.d); },
+  slide: (c) => { const s = engine.get(c.id); if (['diapositivas', 'fotos'].includes(s?.type)) s.go(c.d); },
+  // Elige por número: diapositiva, plano del set, texto de un título o elemento de una lista.
+  pick: (c) => { const s = engine.get(c.id); ({ diapositivas: () => s.jump(c.i), set: () => s.go(c.i), rotulo: () => c.i < s.rows.length && s.useRow(c.i), lista: () => c.i < s.items.length && s.load(c.i) })[s?.type]?.(); },
   replay: (c) => replay(c.seconds).catch((e) => toast(cleanError(e), true)),
   record: (c) => { if (c.on === undefined || c.on !== on('record')) toggleOutput('record'); }, stream: (c) => { if (c.on === undefined || c.on !== on('stream')) toggleOutput('stream'); },
   clip: (c) => makeClip(c.seconds), photo: () => $('b-photo').click()
@@ -518,7 +529,7 @@ $('b-plugins').onclick = () => pluginsDialog(engine, settings, async (s) => {
   settings = await desk.saveSettings({ ...s, destinations: settings.destinations }); multi.draw();
   toast('Plugins y control guardados');
 });
-$('b-help').onclick = () => openDialog('Atajos de teclado', h('div', { class: 'f' }, [['1 – 9', 'Poner la entrada en previa'], ['Espacio', 'Corte'], ['Intro', 'Primera transición'], ['F1 – F4', 'Quitar o poner la capa 1–4 con la entrada en previa'], ['N', 'Fundido a negro'], ['R', 'Iniciar o detener la grabación'], ['C', 'Guardar un clip de lo que acaba de pasar'], ['J', 'Repetir la jugada a cámara lenta'], ['Doble clic', 'En el programa, ampliar un recuadro de la pantalla dividida']].map(([k, d]) => h('div', { class: 'two' }, h('b', {}, k), h('span', {}, d)))));
+$('b-help').onclick = () => openDialog('Atajos de teclado', h('div', { class: 'f' }, [['1 – 9', 'Poner la entrada en previa'], ['Espacio', 'Corte'], ['Intro', 'Primera transición'], ['Av Pág / Re Pág', 'Diapositiva siguiente o anterior'], ['F1 – F4', 'Quitar o poner la capa 1–4 con la entrada en previa'], ['N', 'Fundido a negro'], ['R', 'Iniciar o detener la grabación'], ['C', 'Guardar un clip de lo que acaba de pasar'], ['J', 'Repetir la jugada a cámara lenta'], ['Doble clic', 'En el programa, ampliar un recuadro de la pantalla dividida']].map(([k, d]) => h('div', { class: 'two' }, h('b', {}, k), h('span', {}, d)))));
 
 /* ---------- Barra inferior ---------- */
 $('f-add').onclick = () => addDialog(engine);
@@ -555,6 +566,8 @@ $('pgm').addEventListener('dblclick', (e) => {
   if (s?.split) { const hit = boxesFor(s.split, 16, 9).findLast((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h); if (hit) { engine.lastSplit = s.id; engine.expand(s.id, hit.src); } } else if (engine.get(engine.lastSplit)?.split.boxes.some((k) => k.src === s?.id)) engine.expand(engine.lastSplit);
 });
 
+// Los mandos de presentaciones envían Av Pág y Re Pág: mandan sobre la que está al aire o, si no hay, en previa.
+const slidesNow = () => [...engine.family(engine.airId), ...engine.live, ...engine.family(engine.pvwId)].map((id) => engine.get(id)).find((s) => s?.type === 'diapositivas');
 document.addEventListener('keydown', (e) => {
   if ($('dlg').open || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
   const t = e.target;
@@ -564,7 +577,7 @@ document.addEventListener('keydown', (e) => {
   const layer = /^F([1-4])$/.exec(e.key);
   if (num) engine.setPreview(num.id);
   else if (layer) { const i = layer[1] - 1; const l = engine.layers[i]; if (l.on) engine.toggleLayer(i, l.id); else if (engine.pvwId) engine.toggleLayer(i, engine.pvwId); } else if (e.key === ' ' && !onButton) engine.cut();
-  else if (e.key === 'Enter' && !onButton) engine.go();
+  else if (e.key === 'PageDown' || e.key === 'PageUp') { const s = slidesNow(); if (!s) return; s.go(e.key === 'PageDown' ? 1 : -1); engine.changed(); } else if (e.key === 'Enter' && !onButton) engine.go();
   else if (e.key.toLowerCase() === 'n') engine.toggleBlack();
   else if (e.key.toLowerCase() === 'r' && !btnOf.record.disabled) toggleOutput('record');
   else if (e.key.toLowerCase() === 'j' && !$('f-replay').disabled) $('f-replay').click();

@@ -1,5 +1,6 @@
 // Iconos de trazo propios, en cuadrícula de 24.
 const P = {
+  set: 'M3 4h18v10H3zM3 14l-1 6h20l-1-6M9 17h6', delay: 'M12 21a8 8 0 100-16 8 8 0 000 16zM12 9v4.500l3 2M9 2h6', slides: 'M4 4h16v11H4zM12 15v3M8 21l4-3 4 3M10 7v5l4-2.500z', fx: 'M5 19L15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.500 5.500h3M19 14v3M17.500 15.500h3',
   replay: 'M4.5 12a7.5 7.5 0 107.5-7.5H6M9 1.5l-3 3 3 3M10.5 9v6l4.5-3z', photos: 'M7 3h14v12H7zM3 8v13h14M10 12l3-3.5 2.5 2.5 1.5-1.5 2.5 2.5', split: 'M3 5h18v14H3zM12 5v14', chat: 'M4 5h16v11H11l-4.5 4v-4H4zM8 9.5h8M8 12.5h5',
   star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z', send: 'M12 20V6M6 11.500l6-6 6 6', multi: 'M12 14v6M12 14L5 6M12 14l7-8M3 5h4M17 5h4', refresh: 'M20 12a8 8 0 11-2.500-5.800M20 3v4.500h-4.500', out: 'M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9',
   plus: 'M12 5v14M5 12h14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M10 14.5v5', close: 'M6 6l12 12M18 6L6 18',

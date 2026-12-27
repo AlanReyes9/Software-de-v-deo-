@@ -95,6 +95,8 @@ export class Engine extends EventTarget {
   wanted() {
     const out = new Set();
     for (const id of [this.pvwId, this.pgmId, this.trans?.from, this.trans?.to, this.trans?.over, this.ads.run?.list?.id, this.ads.run?.back?.id, ...this.vset, ...this.overlays.filter((l) => l.on).map((l) => l.id)]) this.family(id, out);
+    // Un retardo sigue guardando lo que retrasa aunque nadie lo mire.
+    for (const s of this.sources) if (s.type === 'retardo' && s.src) this.family(s.src, out);
     return out;
   }
   needed(id) { return this.wanted().has(id); }
@@ -293,11 +295,11 @@ export class Engine extends EventTarget {
   parts(id, w, h, box) {
     const s = this.get(id);
     if (!s) return [];
-    if (s.split && !s.frozen) return boxesFor(s.split, w, h);
+    if (s.split && !s.scenic && !s.frozen) return boxesFor(s.split, w, h);
     return [{ ...FULL, src: id, ...(box ? { fit: box.fit, zoom: box.zoom, fx: box.fx, fy: box.fy } : {}) }];
   }
   drawBack(ctx, id, w, h, alpha = 1) {
-    const s = this.get(id); if (!s?.split) return;
+    const s = this.get(id); if (!s?.split || s.scenic) return;
     ctx.save(); ctx.globalAlpha *= alpha;
     ctx.fillStyle = s.split.color; ctx.fillRect(0, 0, w, h);
     if (s.split.backSrc) this.scene(ctx, s.split.backSrc, w, h, null, { ...FULL, fit: 'llenar' });
@@ -334,7 +336,7 @@ export class Engine extends EventTarget {
       const from = this.parts(t.from, w, h, box); const to = this.parts(t.to, w, h, box);
       if (canMerge(from, to)) {
         if (fill) { ctx.fillStyle = fill; ctx.fillRect(0, 0, w, h); }
-        this.drawBack(ctx, t.from, w, h, this.get(t.to).split ? 1 : 1 - p); this.drawBack(ctx, t.to, w, h, p);
+        this.drawBack(ctx, t.from, w, h, this.get(t.to).split && !this.get(t.to).scenic ? 1 : 1 - p); this.drawBack(ctx, t.to, w, h, p);
         for (const i of mergePlan(from, to, p)) this.drawBox(ctx, i.box, w, h, i.alpha);
         return;
       }
