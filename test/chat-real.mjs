@@ -1,7 +1,24 @@
-// Comprobación manual contra directos reales (requiere red abierta): node test/chat-real.mjs youtube:@LofiGirl twitch:canal …
+import { app, net, BrowserWindow } from 'electron';
 import { Chat } from '../src/main/chat.js';
-const chat = new Chat(); const count = {};
-chat.on('state', (l) => console.log(l.map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join(' | ')));
-let photo; chat.on('messages', (m) => m.forEach((x) => { count[x.platform] = (count[x.platform] || 0) + 1; if (count[x.platform] <= 2) console.log(x.platform, JSON.stringify({ n: x.name.length, t: x.text.length, a: x.amount, at: x.at, foto: chat.photos.has(x.id) })); if (!photo && chat.photos.has(x.id)) photo = chat.photo(x.id).then((p) => console.log('foto', p.slice(0, 30), p.length), (e) => console.log('foto', e.message)); }));
-for (const a of process.argv.slice(2)) { const i = a.indexOf(':'); chat.connect({ platform: a.slice(0, i), target: a.slice(i + 1) }); }
-setTimeout(() => { console.log('mensajes', JSON.stringify(count)); process.exit(0); }, 45000);
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+app.whenReady().then(async () => {
+  const H = { headers: { 'user-agent': UA, 'accept-language': 'es', cookie: 'SOCS=CAI; PREF=hl=es' } };
+  const t = async (name, f) => { try { console.log(name, await f()); } catch (e) { console.log(name, 'ERR', e.message); } };
+  let yt = [];
+  await t('yt live', async () => { const h = await (await net.fetch('https://www.youtube.com/@LofiGirl/live', H)).text(); return JSON.stringify({ len: h.length, canon: /<link rel="canonical" href="([^"]+)"/.exec(h)?.[1], og: /<meta property="og:url" content="([^"]+)"/.exec(h)?.[1], vd: /"videoDetails":\{"videoId":"([\w-]{11})"/.exec(h)?.[1], ids: [...new Set([...h.matchAll(/"videoId":"([\w-]{11})"/g)].map((m) => m[1]))].slice(0, 4), title: /<title>([^<]*)/.exec(h)?.[1], consent: /consent\.youtube/.test(h), bot: /not a bot|eres un robot/i.test(h) }); });
+  await t('yt news', async () => { const h = await (await net.fetch('https://www.youtube.com/results?search_query=live+news&sp=EgJAAQ%253D%253D', H)).text(); yt = [...new Set([...h.matchAll(/"videoId":"([\w-]{11})"/g)].map((m) => m[1]))].slice(0, 4); return yt.join(); });
+  await t('kick v2', async () => { const r = await net.fetch('https://kick.com/api/v2/channels/xqc', { headers: { accept: 'application/json' } }); return r.status + ' ' + (await r.text()).slice(0, 80); });
+  let kick = [];
+  await t('kick v1', async () => { const r = await net.fetch('https://kick.com/stream/livestreams/en?page=1&limit=5', { headers: { accept: 'application/json' } }); const b = await r.text(); kick = [...b.matchAll(/"slug":"([\w-]+)","is_banned/g)].map((m) => m[1]).slice(0, 2); return r.status + ' ' + kick.join(); });
+  await t('kick ventana', async () => { const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, partition: 'kick' } }); await w.loadURL('https://kick.com/api/v2/channels/xqc').catch(() => {}); for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 1500)); const x = await w.webContents.executeJavaScript('document.body.innerText.slice(0,90)'); if (/chatroom|^\{/.test(x)) return `si tras ${i}: ${x}`; if (i === 7) return `no: ${x}`; } });
+  let tw = [];
+  await t('twitch', async () => { const h = await (await net.fetch('https://www.twitchmetrics.net/channels/viewership', H)).text(); tw = [...new Set([...h.matchAll(/\/c\/\d+-([\w]+)/g)].map((m) => m[1]))].slice(0, 12); return tw.join(); });
+  let tk = [];
+  await t('tiktok', async () => { const h = await (await net.fetch('https://www.tiktok.com/live', H)).text(); tk = [...new Set([...h.matchAll(/"uniqueId":"([\w.]+)"/g)].map((m) => m[1]))].slice(0, 2); return h.length + ' ' + tk.join(); });
+  const chat = new Chat({ fetch: (u, o) => net.fetch(u, o) }); const count = {}; let photo;
+  chat.on('messages', (m) => m.forEach((x) => { count[x.platform] = (count[x.platform] || 0) + 1; if (count[x.platform] <= 2) console.log(x.platform, JSON.stringify({ n: x.name.length, t: x.text.length, a: x.amount, seg: Math.round((Date.now() - x.at) / 1000), foto: chat.photos.has(x.id) })); if (!photo && chat.photos.has(x.id)) photo = chat.photo(x.id).then((p) => console.log('foto', p.slice(0, 30), p.length), (e) => console.log('foto', e.message)); }));
+  const go = (platform, target) => chat.links.size < 10 && chat.connect({ platform, target });
+  go('youtube', '@LofiGirl'); yt.slice(0, 2).forEach((v) => go('youtube', v)); tk.forEach((v) => go('tiktok', v)); [...kick, 'xqc'].slice(0, 2).forEach((v) => go('kick', v)); [...tw, 'gaules', 'caseoh_'].slice(0, 3).forEach((v) => go('twitch', v));
+  setTimeout(() => { console.log(chat.list().map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join('\n')); console.log('mensajes', JSON.stringify(count)); app.exit(0); }, 40000);
+});
+app.on('window-all-closed', () => {});
