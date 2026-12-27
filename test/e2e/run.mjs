@@ -58,7 +58,7 @@ try {
   await pick('Tema uno.mp4', 'roto.mp4', 'sync.mp4'); await add('lista');
   await pick('Anuncio.mp4'); await add('lista');
   await pick('logo.png'); await add('imagen');
-  await add('rotulo'); await page.fill('textarea', 'María Torres'); await page.screenshot({ path: path.join(shots, 'rotulo.png') }); await page.click('text=Listo');
+  await page.click('#f-add'); await page.click('[data-type=rotulo]'); await page.click('[data-title=clasico]'); await page.fill('textarea', 'María Torres'); await page.screenshot({ path: path.join(shots, 'rotulo.png') }); await page.click('text=Listo');
   await add('mic'); await page.click('#ok');
   await until('entradas', () => ev(() => cabinaEngine.sources.length === 7 && cabinaEngine.sources[6].hasAudio));
   await until('duración', () => ev(() => cabinaEngine.sources[1].duration > 29));

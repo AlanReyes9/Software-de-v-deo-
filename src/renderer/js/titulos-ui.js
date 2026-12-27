@@ -117,7 +117,7 @@ export function titleDialog(engine, s, tab = 'textos') {
     return [
       h('p', { class: 'note' }, 'Prepara aquí los nombres o textos del programa. Pulsa una fila para ponerla; si el título está al aire, cambia con su animación.'),
       h('div', { class: 'items vlist tallist' }, s.rows.length ? s.rows.map(line) : h('div', {}, h('span', {}, 'Todavía no hay filas.'))),
-      h('div', { class: 'line wrap' }, h('button', { id: 'row-add', onclick: () => { s.rows.push({ name: f[0]?.value || 'Fila', values: Object.fromEntries(f.map((e) => [e.id, e.value])) }); show(); touch(); } }, '+ Guardar los textos actuales'),
+      h('div', { class: 'line wrap' }, h('button', { id: 'row-add', onclick: () => { s.rows.push({ name: f[0]?.value || 'Fila', values: Object.fromEntries(f.map((e) => [e.id, e.value])) }); s.row = s.rows.length - 1; show(); touch(); } }, '+ Guardar los textos actuales'),
         h('button', { disabled: !s.rows.length, onclick: () => { s.useRow(s.row - 1); show(); } }, 'Anterior'), h('button', { disabled: !s.rows.length, onclick: () => { s.useRow(s.row + 1); show(); } }, 'Siguiente')),
       desk && h('div', { class: 'line wrap' }, h('button', { onclick: run(async () => { const t = await desk.openCsv(); if (t === null) return; const l = rowsFromCsv(D(), t); s.rows.push(...l); s.rows.length = Math.min(s.rows.length, 1000); toast(`${l.length} filas importadas`); show(); touch(); }) }, 'Importar CSV'),
         h('button', { onclick: run(async () => { const p = await desk.saveCsv(toCsv(D(), s.rows), s.name); if (p) toast(`Lista guardada: ${p}`); }) }, 'Exportar CSV'))

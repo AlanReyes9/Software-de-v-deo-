@@ -68,7 +68,7 @@ try {
   await page.click('#f-rec'); await page.click('#f-live');
   await until('emisión vertical', () => page.$eval('#dests', (e) => /en vivo/.test(e.textContent)));
   await sleep(3500);
-  await add('rotulo'); await page.fill('textarea', 'María Torres'); await page.click('text=Listo');
+  await page.click('#f-add'); await page.click('[data-type=rotulo]'); await page.click('[data-title=clasico]'); await page.fill('textarea', 'María Torres'); await page.click('text=Listo');
   await ev(() => { const s = cabinaEngine.sources; s[0].vFit = 'llenar'; s[0].vFocus = 50; cabinaEngine.toggleLayer(0, s[1].id); }); await sleep(600);
   await page.screenshot({ path: path.join(shots, 'vertical.png') });
   await page.click('#f-live'); await page.click('#ok'); await page.click('#f-rec');

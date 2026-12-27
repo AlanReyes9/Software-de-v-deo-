@@ -4,20 +4,24 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 
 ## Qué hace
 
-- **Entradas:** cámaras y capturadoras, micrófonos, pantalla o ventana, listas de vídeo y música, imágenes, rótulos (tercio inferior, versículo, cinta, reloj, cuenta atrás), color y plugins web.
+- **Entradas:** cámaras y capturadoras, micrófonos, pantalla o ventana, listas de vídeo y música, imágenes, pase de fotos, señales de red (RTMP, SRT, RTSP, HLS), chat en pantalla, títulos, color y plugins web.
+- **Pantallas divididas:** 13 disposiciones de hasta 9 recuadros, editables con el ratón (hasta 10). Un clic en un recuadro lo amplía a pantalla completa con la transición Fusión, y otro vuelve.
+- **Titulador:** plantillas de tercios, pantallas completas, cintas, relojes, marcadores y avisos. Textos, cajas, imágenes, colores, animación, lista de nombres y CSV.
+- **Comentarios:** lee a la vez los chats de YouTube, Twitch, Kick, TikTok y Facebook, y pone el que elijas en pantalla.
 - **NDI:** recibe cámaras y programas NDI de la red, con sonido y luz de aviso, y envía el programa horizontal o vertical por NDI.
 - **Cámaras PTZ:** mando para mover, acercar, enfocar y 9 posiciones. VISCA por TCP y UDP, Sony (VISCA sobre IP), Panasonic AW y cámaras USB con PTZ.
 - **Videollamadas:** cada invitado entra con un enlace desde el navegador; ve el programa y oye todo menos su propia voz.
-- **Mezcla:** previa y programa, corte, fundido, mezclar, barrido, cubo, palanca, fundido a negro y 4 capas.
+- **Mezcla:** previa y programa, corte, cuatro botones de transición configurables (mezclar, fusión, zoom, deslizar, cubo, cortinilla y más), palanca, fundido a negro y 4 capas.
 - **PiP:** botón en cada entrada; posición, tamaño, forma, borde y sombra. Se arrastra sobre el programa.
 - **Vertical 9:16:** se compone a la vez que el horizontal, con encuadre propio por entrada. Se puede grabar y emitir en uno, otro o ambos.
 - **Lienzo vertical a tu gusto:** coloca el programa y cualquier entrada arrastrando, con plantillas, fondo, encuadre, esquinas redondeadas y formatos 9:16, 3:4, 4:5 y 1:1. El PiP tiene su propia posición en vertical.
 - **Rendimiento:** usa la tarjeta gráfica para componer, reproducir y codificar cuando está disponible (**Ajustes → Rendimiento** lo muestra); los vídeos que no se usan sueltan su memoria.
 - **Cámara virtual:** el programa aparece como una webcam en Zoom, Meet, TikTok Live Studio y otras, en horizontal o en vertical.
 - **Clips:** guarda los últimos 15, 30 o 60 segundos sin haber grabado; recorta y exporta en horizontal, vertical o cuadrado.
+- **Repetición:** deja en previa, a cámara lenta, lo que acaba de pasar.
 - **Audio:** volumen, vúmetro, silencio, escucha individual, «audio sigue al vídeo» y limitador.
 - **Publicidad y Auto TV:** lanza anuncios al acabar el tema, o cada N temas, y vuelve solo a la lista.
-- **Emisión:** varios destinos RTMP/RTMPS a la vez, con reconexión independiente.
+- **Multistream:** varios destinos RTMP, RTMPS o SRT a la vez; se arrancan juntos o por separado y cada uno se reconecta solo.
 
 ## Plugins de OBS y vMix
 
@@ -50,6 +54,13 @@ La primera vez hay que instalarla con el botón del mismo cuadro. Los sistemas e
 
 Algunas aplicaciones solo aceptan cámaras 16:9 y recortan o estiran la vertical: para ellas está **Centrar la vertical en una imagen 16:9**.
 
+## Comentarios del directo
+
+En YouTube, Twitch, Kick y TikTok basta la dirección o el nombre del canal. Se leen los chats públicos, sin una API oficial salvo en Twitch y Facebook: si una plataforma cambia su página, esa lectura puede dejar de funcionar hasta que se actualice el programa.
+
+- **TikTok** se lee con [tiktok-live-connector](https://github.com/zerodytrash/TikTok-Live-Connector), que usa el servicio externo Euler Stream; recibe el nombre de la cuenta.
+- **Facebook** exige un token de acceso de la página. Se guarda cifrado en el equipo cuando el sistema lo permite.
+
 ## Videollamadas y NDI
 
 - Las llamadas son directas entre los dos equipos (WebRTC) y usan los servidores públicos de [VDO.Ninja](https://vdo.ninja) para encontrarse; necesitan internet y dependen de ese servicio. Quien tenga el enlace puede entrar. El enlace se guarda en el archivo de sesión.
@@ -72,4 +83,4 @@ npm run dist        # crea el instalador
 | `src/main` | Ventanas, FFmpeg, clips, plugins web, control externo, NDI (en un proceso aparte) y PTZ |
 | `src/renderer` | Interfaz, motor de mezcla, audio |
 
-FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. El módulo de VDO.Ninja (`src/renderer/vendor`) usa licencia MPL 2.0. La tipografía Barlow usa licencia OFL.
+FFmpeg se distribuye bajo GPL mediante `ffmpeg-static`; tenlo en cuenta si vas a vender o redistribuir el programa. El módulo de VDO.Ninja (`src/renderer/vendor`) usa licencia MPL 2.0. `tiktok-live-connector` queda fijado en la 2.4.0, con licencia MIT: las versiones posteriores usan AGPL. La tipografía Barlow usa licencia OFL.

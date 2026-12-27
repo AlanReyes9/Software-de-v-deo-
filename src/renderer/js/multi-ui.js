@@ -64,7 +64,7 @@ export class MultiPanel {
       lamp.className = `lampi ${on ? 'ok' : s ? 'wait' : ''}`; go.classList.toggle('on', !!s);
       go.textContent = this.busy.has(d.id) ? 'Espera…' : s ? 'Detener' : 'Iniciar'; go.disabled = this.busy.has(d.id);
       go.setAttribute('aria-label', `${s ? 'Detener' : 'Iniciar'} ${d.name}`);
-      state.textContent = on ? `En vivo, ${mbps(s.kbps)} Mbps` : s ? `${s.state === 'conectando' ? 'Conectando' : 'Reconectando'}${s.error ? `: ${s.error}` : ''}` : `${d.format === 'V' ? 'Vertical' : 'Horizontal'}${d.hasKey || d.key || p === 'otro' ? '' : ', falta la clave'}`;
+      state.textContent = on ? `En vivo, ${s.kbps < 950 ? `${s.kbps} kbps` : `${mbps(s.kbps)} Mbps`}` : s ? `${s.state === 'conectando' ? 'Conectando' : 'Reconectando'}${s.error ? `: ${s.error}` : ''}` : `${d.format === 'V' ? 'Vertical' : 'Horizontal'}${d.hasKey || d.key || p === 'otro' ? '' : ', falta la clave'}`;
       state.title = s?.error || '';
     } };
   }

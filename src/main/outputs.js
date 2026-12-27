@@ -69,15 +69,16 @@ class Relay {
     const now = Date.now();
     if (size > this.lastSize) {
       const dt = (now - this.lastAdvance) / 1000;
-      if (dt > 0.2) this.kbps = Math.round(((size - this.lastSize) * 8) / 1000 / dt);
+      if (dt > 0.2) { const k = ((size - this.lastSize) * 8) / 1000 / dt; this.kbps = Math.round(this.kbps ? this.kbps * 0.7 + k * 0.3 : k); }
       this.lastSize = size;
       this.lastAdvance = now;
       // Los primeros bytes son la cabecera; se exige algo más antes de darlo por conectado.
       if (size > 20000 && this.state !== 'en vivo') {
         this.retries = 0;
         this.error = '';
+        this.told = now;
         this.set('en vivo');
-      }
+      } else if (now - (this.told || 0) > 2000) { this.told = now; this.onChange(); } // el caudal a la vista se mantiene al día
     }
   }
 

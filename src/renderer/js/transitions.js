@@ -1,5 +1,5 @@
 export const TRANSITIONS = {
-  mezclar: 'Mezclar', fusion: 'Fusión', fundido: 'Fundido a negro', barrido: 'Barrido', deslizar: 'Deslizar', empujar: 'Empujar', iris: 'Iris',
+  mezclar: 'Mezclar', fusion: 'Fusión', fundido: 'Por negro', barrido: 'Barrido', deslizar: 'Deslizar', empujar: 'Empujar', iris: 'Iris',
   zoom: 'Zoom', cruce: 'Zoom cruzado', volar: 'Volar', girar: 'Volar y girar', cubo: 'Cubo', cortinilla: 'Cortinilla'
 };
 export const cleanStinger = (d = {}) => ({ src: String(d?.src || ''), color: /^#[0-9a-f]{6}$/i.test(d?.color) ? d.color : '#1f6fb5', cut: Math.min(95, Math.max(5, Number(d?.cut) || 50)) });

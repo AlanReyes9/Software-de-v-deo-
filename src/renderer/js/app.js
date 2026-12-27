@@ -526,6 +526,8 @@ $('f-auto').onclick = () => { $('ads').hidden = !$('ads').hidden; engine.changed
 $('f-mixer').onclick = () => { $('mixer').hidden = !$('mixer').hidden; $('f-mixer').classList.toggle('on', !$('mixer').hidden); };
 $('f-mixer').classList.add('on');
 
+for (const [id, t] of [['chat', 'Comentarios'], ['multi', 'Multistream'], ['vert', 'Salida vertical'], ['auto', 'Publicidad y Auto TV'], ['ptz', 'Cámaras PTZ'], ['mixer', 'Mezclador']]) { $(`f-${id}`).title ||= t; $(`f-${id}`).setAttribute('aria-label', t); }
+
 /* ---------- Panel lateral ---------- */
 multi = new MultiPanel($('p-multi'), {
   settings: () => settings, live: () => on('stream'), states: () => (on('stream') ? states() : []), one: oneDest, all: askLive,

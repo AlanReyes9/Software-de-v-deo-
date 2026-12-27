@@ -13,15 +13,17 @@ Programa de vídeo en directo y grabación, con NDI, cámaras PTZ, videollamadas
 El instalador no está firmado. Si aparece SmartScreen, pulsa **Más información → Ejecutar de todas formas**.
 
 ## Novedades
-- **Cámara virtual:** botón nuevo abajo, junto a Grabar y Emitir. Tu programa aparece como una webcam en Zoom, Meet, TikTok Live Studio y otras, en **horizontal o vertical**. Se puede cambiar de forma con la cámara encendida.
-- **Diseño nuevo:** consola más limpia, con marco ámbar para la previa y verde para lo que está en el aire, palanca de transición vertical, menú de sesión, ajustes por secciones e iconos nuevos. Se adapta a pantallas pequeñas.
+- **Multistream:** panel nuevo con todos tus destinos (YouTube, Facebook, Twitch, Kick, TikTok, Instagram, X, LinkedIn u otro servidor RTMP o SRT). Arráncalos juntos o por separado.
+- **Comentarios:** lee a la vez los chats de YouTube, Twitch, Kick, TikTok y Facebook. **Al aire** pone un comentario en la transmisión.
+- **Pantallas divididas:** 13 disposiciones editables. Pulsa el nombre de un recuadro y se amplía hasta llenar la pantalla; púlsalo otra vez y vuelve.
+- **Transiciones:** cuatro botones configurables, con Fusión, Zoom, Deslizar, Cortinilla y otras.
+- **Titulador:** plantillas de tercios, pantallas completas, cintas, relojes, marcadores y avisos, con editor, animaciones, lista de nombres y CSV.
+- **Entradas nuevas:** señal de red (RTMP, SRT, RTSP, HLS), repetición a cámara lenta, pase de fotos y chat en pantalla.
+- **Interfaz nueva:** gris neutro y compacta, con color solo para la señal.
 
-## Encender la cámara virtual por primera vez
-Pulsa **Cámara virtual** y sigue el botón de instalar. Se usa la cámara oficial de OBS Studio, porque los sistemas exigen una cámara firmada.
-- **Mac:** Cabina copia OBS a Aplicaciones (déjalo ahí). Después actívala en **Ajustes del Sistema → General → Ítems de inicio y extensiones → Extensiones de cámara** (macOS 15) o en **Privacidad y seguridad** (macOS 13 y 14).
-- **Windows:** acepta el permiso de administrador.
-
-En la otra aplicación elige la cámara **OBS Virtual Camera**. Lleva imagen, no sonido. No la uses a la vez desde OBS. Si una aplicación recorta o estira la vertical, activa **Centrar la vertical en una imagen 16:9**.
-
-## Por confirmar en Mac
-En la máquina de pruebas (macOS 15, Intel) otro programa recibió bien la imagen horizontal y la vertical. El paso de aprobarla a mano en Ajustes del Sistema, y su uso con Zoom o TikTok, no se han podido probar ahí. Tampoco la mejora con la gráfica integrada. Haz una prueba antes de un directo.
+## Antes de tu directo
+- Cada destino suma subida: el panel Multistream calcula cuánta necesitas.
+- TikTok solo da clave de emisión a algunas cuentas. Sus comentarios se leen a través de un servicio externo, Euler Stream, que recibe el nombre de la cuenta.
+- Facebook pide un token de acceso de tu página para leer comentarios. Esa lectura no se ha podido probar con una página real.
+- La lectura de YouTube, Kick y TikTok no es oficial: puede fallar si cambian su página.
+- El rendimiento con tu tarjeta gráfica no se ha podido medir. Haz una prueba antes de un directo.

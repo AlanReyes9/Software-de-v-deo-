@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         sistema: [windows-latest, macos-15-intel]
-        prueba: [run, nuevo, lienzo, red, obs, rendimiento, camara]
+        prueba: [run, nuevo, estudio, lienzo, red, obs, rendimiento, camara]
     name: ${{ matrix.prueba }} (${{ matrix.sistema }})
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
