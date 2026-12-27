@@ -2,6 +2,7 @@ import { cleanPip } from './pip.js';
 import { Call, token } from './calls.js';
 import { cleanPtz } from './ptz-ui.js';
 import { boxesFor, cleanSplit } from './division.js';
+import { extraSources } from './fuentes-extra.js';
 import { FONT, cleanDoc, drawTitle, fields, findField, fromOld, fromTemplate, clock } from './titulos.js';
 
 export { clock };
@@ -73,7 +74,7 @@ class Source {
     this.name = cfg.name || 'Entrada';
     this.fit = cfg.fit || 'ajustar';
     this.mirror = !!cfg.mirror;
-    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', ndi: 'llenar', llamada: 'llenar', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
+    this.vFit = VFITS[cfg.vFit] ? cfg.vFit : { camara: 'llenar', ndi: 'llenar', llamada: 'llenar', flujo: 'desenfoque', fotos: 'desenfoque', lista: 'desenfoque', pantalla: 'desenfoque' }[cfg.type] || 'ajustar';
     this.vFocus = cfg.vFocus ?? 50;
     this.layerPos = cfg.layerPos || 'completa';
     this.layerSize = cfg.layerSize || 30;
@@ -182,7 +183,7 @@ class Mic extends LiveSource {
 }
 
 class Screen extends LiveSource {
-  constructor(e, c) { super(e, c); if (!c.stream) this.error = 'Vuelve a elegir la pantalla en ⚙'; this.pending = c.stream; }
+  constructor(e, c) { super(e, c); if (!c.stream) this.error = 'Vuelve a elegir la pantalla en los ajustes de la entrada'; this.pending = c.stream; }
   async start() { if (this.pending) { this.attach(this.pending); this.pending = null; } }
   replace(stream) { this.stop(); this.error = ''; this.attach(stream); }
 }
@@ -218,9 +219,11 @@ class Playlist extends Source {
     this.index = Math.min(c.index || 0, Math.max(0, this.items.length - 1));
     this.loop = c.loop ?? true;
     this.autoplay = c.autoplay ?? true;
+    this.rate = Math.min(2, Math.max(0.1, Number(c.rate) || 1)); // velocidad: por debajo de 1, cámara lenta
+    this.replay = !!c.replay; // guarda la última repetición instantánea
     this.want = false;
     const el = (this.el = document.createElement('video'));
-    el.preload = 'auto'; el.playsInline = true;
+    el.preload = 'auto'; el.playsInline = true; this.setRate(this.rate);
     el.onended = () => this.ended();
     el.onerror = () => {
       if (!el.getAttribute('src')) return;
@@ -237,6 +240,7 @@ class Playlist extends Source {
     this.load(this.index);
   }
   stop() { this.want = false; this.el.onended = this.el.onerror = null; this.el.pause(); this.el.removeAttribute('src'); this.el.load(); super.stop(); }
+  setRate(v) { this.rate = v; this.el.defaultPlaybackRate = v; this.el.playbackRate = v; }
   get playing() { return this.want; }
   get time() { return this.parked ? this.parked.time : this.el.currentTime || 0; }
   get duration() { return Number.isFinite(this.el.duration) ? this.el.duration : this.parked?.duration || 0; }
@@ -316,7 +320,7 @@ class Playlist extends Source {
   offAir() { if (this.autoplay) this.pause(); }
   paint(ctx, w, h) {
     const el = this.el;
-    if (!this.items.length) card(ctx, w, h, this.name, 'Lista vacía: añade archivos en ⚙');
+    if (!this.items.length) card(ctx, w, h, this.name, this.replay ? 'Pulsa «Repetir jugada» para cargar lo que acaba de pasar' : 'Lista vacía: añade archivos en sus ajustes');
     else if (this.itemError) card(ctx, w, h, this.items[this.index].name, this.itemError, '#ff9d8a');
     else if (this.parked?.sound) this.paintAudio(ctx, w, h);
     else if (el.readyState >= 2 && el.videoWidth) { this.hold = this.still = null; place(ctx, el, el.videoWidth, el.videoHeight, w, h, this); }
@@ -335,7 +339,7 @@ class Playlist extends Source {
       ctx.fillRect(w * (0.2 + (i * 0.6) / 32), h * 0.75 - (h * v) / 2, (w * 0.6) / 48, h * v);
     }
   }
-  toJSON() { return { ...this.base(), items: this.items.map(({ name, path }) => ({ name, path })), index: this.index, loop: this.loop, autoplay: this.autoplay }; }
+  toJSON() { return { ...this.base(), items: this.items.map(({ name, path }) => ({ name, path })), index: this.index, loop: this.loop, autoplay: this.autoplay, rate: this.rate, replay: this.replay }; }
 }
 
 class Title extends Source {
@@ -612,7 +616,7 @@ class Motor extends LiveSource {
   paint(ctx, w, h) { if (this.el?.readyState >= 2) super.paint(ctx, w, h); else card(ctx, w, h, this.name, this.error || 'Iniciando el motor OBS…'); }
 }
 
-const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, division: Split, color: Color };
+const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, division: Split, color: Color, ...extraSources({ Source, place, card, mediaUrl }) };
 export const createSource = (engine, cfg) => {
   if (!TYPES[cfg.type]) throw new Error(`Tipo de entrada desconocido: ${cfg.type}`);
   return new TYPES[cfg.type](engine, cfg);

@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 export const PLATFORMS = { youtube: 'YouTube', twitch: 'Twitch', kick: 'Kick', tiktok: 'TikTok', facebook: 'Facebook' };
 const URLS = {
   youtube: 'https://www.youtube.com', twitch: 'wss://irc-ws.chat.twitch.tv:443', kick: 'https://kick.com',
-  pusher: 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false', facebook: 'https://streaming-graph.facebook.com'
+  kickApi: 'https://web.kick.com/api/v1/realtime', facebook: 'https://streaming-graph.facebook.com'
 };
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const MAX_TEXT = 500;
@@ -32,7 +32,6 @@ export function parseTarget(platform, text) {
   }
   if (platform === 'facebook') { const id = url ? url.searchParams.get('v') || parts.findLast((p) => /^\d+$/.test(p)) : t; return /^[\d_]+$/.test(id || '') ? { video: id } : bad(); }
   const name = (url ? parts.find((p) => p !== 'popout') || '' : t).replace(/^@/, '').toLowerCase();
-  if (platform === 'kick' && /^\d+$/.test(name) && !url) return { room: name };
   return /^[\w.-]{1,60}$/.test(name) ? { user: name } : bad();
 }
 
@@ -155,20 +154,34 @@ class Link {
     });
   }
 
-  async kick({ user, room }) {
-    if (!room) {
-      try { room = (await (await this.get(`${this.chat.urls.kick}/api/v2/channels/${user}`, { headers: { accept: 'application/json' } })).json()).chatroom?.id; } catch (e) {
-        if (e.status === 404) throw new Stop('No existe ese canal de Kick');
-        throw e.status === 403 ? new Error('Kick no ha dejado consultar el canal desde esta conexión') : e;
-      }
-      if (!room) throw new Stop('Ese canal de Kick no tiene chat');
+  // Los mismos pasos que da la página pública de Kick para un visitante sin cuenta: pregunta a qué
+  // servidor conectarse, pide un pase de invitado y se suscribe a la sala.
+  async kick({ user }) {
+    const { kick, kickApi } = this.chat.urls;
+    let info;
+    try { info = await (await this.get(`${kick}/api/v2/channels/${user}`, { headers: { accept: 'application/json' } })).json(); } catch (e) {
+      if (e.status === 404) throw new Stop('No existe ese canal de Kick');
+      throw e.status === 403 ? new Error('Kick no ha dejado consultar el canal desde esta conexión') : e;
     }
-    await this.socket(this.chat.urls.pusher, (ws) => ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: `chatrooms.${room}.v2` } })), (text, ws) => {
-      const m = JSON.parse(text);
-      if (m.event === 'pusher:ping') ws.send('{"event":"pusher:pong","data":{}}');
-      else if (m.event === 'pusher_internal:subscription_succeeded') this.live();
-      else if (/ChatMessageEvent$/.test(m.event)) this.emit(kickMessage(m.data));
-    }, '{"event":"pusher:ping","data":{}}');
+    const room = info.chatroom?.id;
+    if (!room) throw new Stop('Ese canal de Kick no tiene chat');
+    const post = async (path, body) => (await this.get(kickApi + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', origin: kick, referer: `${kick}/` }, body: JSON.stringify(body) })).json();
+    const me = crypto.randomUUID();
+    const link = (await post(`/channels/${info.id}/chat/connection`, { client: { id: me, type: 'web' }, capabilities: { accepted_providers: [{ provider: 'centrifugo' }] } })).data;
+    const url = link?.credentials?.url;
+    if (link?.provider !== 'centrifugo' || !/^wss?:/.test(url || '')) throw new Error('Kick ha cambiado su chat; hace falta actualizar Cabina');
+    const pass = await post('/auth/connection', { client_id: link.credentials.client_id || me });
+    const token = pass.data?.token || pass.token;
+    await this.socket(url, (ws) => ws.send(JSON.stringify({ connect: { token, name: 'js' }, id: 1 })), (text, ws) => {
+      for (const line of text.split('\n')) {
+        const m = JSON.parse(line || '{}');
+        if (m.error) { ws.terminate(); return; }
+        if (m.connect) ws.send(JSON.stringify({ subscribe: { channel: `chatrooms.${room}.v2` }, id: 2 }));
+        else if (m.subscribe) this.live();
+        else if (/ChatMessageEvent$/.test(m.push?.pub?.data?.event)) this.emit(kickMessage(m.push.pub.data.data));
+        else if (!m.push && !m.id) ws.send('{}'); // latido
+      }
+    });
   }
 
   // La biblioteca pide la firma de conexión a un servicio de terceros (Euler Stream): solo recibe el nombre del canal.

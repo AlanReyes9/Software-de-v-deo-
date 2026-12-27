@@ -1,20 +1,10 @@
-import { app, net, BrowserWindow } from 'electron';
+import { app, net } from 'electron';
 import { Chat } from '../src/main/chat.js';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 app.whenReady().then(async () => {
-  const t = async (name, f) => { try { console.log(name, await f()); } catch (e) { console.log(name, 'ERR', e.message); } };
-  const jobs = [];
-  jobs.push(t('kick js', async () => { const h = await (await net.fetch('https://kick.com/xqc')).text(); const js = [...new Set([...h.matchAll(/\/_next\/static\/chunks\/[\w./%()-]+\.js/g)].map((m) => m[0]))]; const out = []; await Promise.all(js.map(async (p) => { const b = await (await net.fetch('https://kick.com' + p)).text().catch(() => ''); for (const m of b.matchAll(/.{160}(app_key|realtime\/|\/realtime|centrifugo"\s*:|chatrooms\.\$\{).{0,240}/gi)) out.push(m[0].slice(0, 440)); })); return js.length + '\n' + out.slice(0, 14).join('\n--\n'); }));
-  jobs.push(t('kick red', async () => { const w = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { sandbox: true, partition: 'kk' } }); w.webContents.setAudioMuted(true); const seen = []; const d = w.webContents.debugger; d.attach('1.3'); d.on('message', (_e, m, p) => { if (m === 'Network.webSocketCreated') seen.push('WS ' + p.url.slice(0, 200)); if (m === 'Network.webSocketFrameSent') seen.push('> ' + p.response.payloadData.slice(0, 200)); if (m === 'Network.webSocketFrameReceived' && seen.filter((x) => x[0] === '<').length < 10) seen.push('< ' + p.response.payloadData.slice(0, 500)); if (m === 'Network.requestWillBeSent' && /realtime|pusher|centrif|websocket|chat/i.test(p.request.url) && !/_next/.test(p.request.url)) seen.push('REQ ' + p.request.method + ' ' + p.request.url.slice(0, 200)); }); w.loadURL('https://kick.com/xqc', { userAgent: UA }).catch(() => {}); await d.sendCommand('Network.enable'); await new Promise((r) => setTimeout(r, 25000)); w.destroy(); return '\n' + seen.slice(0, 40).join('\n'); }));
-  await Promise.all(jobs);
-  const chat = new Chat({ fetch: (u, o) => net.fetch(u, o) }); const count = {};
-  chat.on('messages', (m) => m.forEach((x) => { count[x.platform] = (count[x.platform] || 0) + 1; if (count[x.platform] <= 3) console.log(x.platform, JSON.stringify({ n: x.name.length, t: x.text.length, foto: chat.photos.get(x.id)?.slice(-40) })); }));
-  chat.connect({ platform: 'youtube', target: '@SkyNews' }); chat.connect({ platform: 'youtube', target: '@LofiGirl' });
-  const names = 'skynews,abcnews,cbsnews,nbcnews,foxnews,livenowfox,gbnews,newsmax,telemundo,univision,noticiastelemundo,n12news,tvn24,dwnews,france24,euronews,aljazeera,bbcnews,qvc,nasa,twitch,ufc,wwe,espn,tiktokshop,cnn,cnnbrasil,rtve,antena3noticias,lasexta,milenio,eluniversal,infobae,rppnoticias,caracoltv,noticiasrcn'.split(',');
-  const { TikTokLiveConnection } = await import('tiktok-live-connector'); const live = [];
-  await Promise.all(names.map(async (n) => { try { if (await new TikTokLiveConnection(n, {}).fetchIsLive()) live.push(n); } catch (e) { if (n === 'skynews') console.log('tt', e.message.slice(0, 200)); } }));
-  console.log('tiktok en directo', live.join());
-  live.slice(0, 3).forEach((v) => chat.connect({ platform: 'tiktok', target: v }));
-  setTimeout(() => { console.log(chat.list().map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join('\n')); console.log('mensajes', JSON.stringify(count)); app.exit(0); }, 25000);
+  const f = async (u, o) => { const r = await net.fetch(u, o); if (/web\.kick/.test(u)) console.log('kick', u.slice(20), r.status, (await r.clone().text()).replace(/eyJ[\w.-]+/g, 'TOKEN').slice(0, 500)); return r; };
+  const chat = new Chat({ fetch: f }); const count = {};
+  chat.on('messages', (m) => m.forEach((x) => { count[x.platform] = (count[x.platform] || 0) + 1; if (count[x.platform] <= 3) console.log(x.platform, x.name.length, x.text.length); }));
+  chat.connect({ platform: 'kick', target: 'xqc' }); chat.connect({ platform: 'kick', target: 'https://kick.com/ram3ss3s' }); chat.connect({ platform: 'youtube', target: '@SkyNews' });
+  setTimeout(() => { console.log(chat.list().map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join('\n')); console.log('mensajes', JSON.stringify(count)); app.exit(0); }, 45000);
 });
 app.on('window-all-closed', () => {});
