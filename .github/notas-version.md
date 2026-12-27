@@ -13,11 +13,15 @@ Programa de vídeo en directo y grabación, con NDI, cámaras PTZ, videollamadas
 El instalador no está firmado. Si aparece SmartScreen, pulsa **Más información → Ejecutar de todas formas**.
 
 ## Novedades
-- **Lienzo vertical a tu gusto:** botón **Editar lienzo** en el monitor vertical. Coloca y cambia de tamaño el programa y cualquier entrada arrastrando; plantillas, fondo, encuadre, formatos 9:16, 3:4, 4:5 y 1:1, y deshacer.
-- **PiP con posición propia en vertical** y altura de los rótulos ajustable.
-- **Menos memoria:** los vídeos sin usar se cierran y vuelven al mismo punto, y las fotos grandes se reducen. En la prueba, con 2 cámaras y 4 vídeos y grabando, pasa de unos 1.280 a 690 MB en un equipo sin gráfica.
-- **Tarjeta gráfica:** en Mac se usa la integrada. Si puede codificar, graba y guarda clips sin codificar dos veces. **Ajustes → Rendimiento** muestra qué está haciendo.
-- El indicador de abajo separa la memoria de Cabina de la de todo el equipo.
+- **Cámara virtual:** botón nuevo abajo, junto a Grabar y Emitir. Tu programa aparece como una webcam en Zoom, Meet, TikTok Live Studio y otras, en **horizontal o vertical**. Se puede cambiar de forma con la cámara encendida.
+- **Diseño nuevo:** consola más limpia, con marco ámbar para la previa y verde para lo que está en el aire, palanca de transición vertical, menú de sesión, ajustes por secciones e iconos nuevos. Se adapta a pantallas pequeñas.
+
+## Encender la cámara virtual por primera vez
+Pulsa **Cámara virtual** y sigue el botón de instalar. Se usa la cámara oficial de OBS Studio, porque los sistemas exigen una cámara firmada.
+- **Mac:** Cabina copia OBS a Aplicaciones (déjalo ahí). Después actívala en **Ajustes del Sistema → General → Ítems de inicio y extensiones → Extensiones de cámara** (macOS 15) o en **Privacidad y seguridad** (macOS 13 y 14).
+- **Windows:** acepta el permiso de administrador.
+
+En la otra aplicación elige la cámara **OBS Virtual Camera**. Lleva imagen, no sonido. No la uses a la vez desde OBS. Si una aplicación recorta o estira la vertical, activa **Centrar la vertical en una imagen 16:9**.
 
 ## Por confirmar en Mac
-La mejora con la gráfica integrada, la fluidez y las videollamadas reales por internet no se han podido comprobar en la máquina de pruebas, que no tiene gráfica. Haz una prueba antes de un directo.
+En la máquina de pruebas (macOS 15, Intel) otro programa recibió bien la imagen horizontal y la vertical. El paso de aprobarla a mano en Ajustes del Sistema, y su uso con Zoom o TikTok, no se han podido probar ahí. Tampoco la mejora con la gráfica integrada. Haz una prueba antes de un directo.
