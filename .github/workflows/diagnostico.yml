@@ -1,0 +1,56 @@
+name: Diagnóstico temporal
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && node node_modules/electron/install.js
+        shell: bash
+      - shell: bash
+        run: |
+          curl -sL -o o.zip https://github.com/obsproject/obs-studio/releases/download/32.1.0/OBS-Studio-32.1.0-Windows-x64.zip; mkdir o; /c/Windows/System32/tar.exe -xf o.zip -C o
+          ls -la o/data/obs-plugins/win-dshow
+          for b in 32 64; do regsvr32 //s "$(cygpath -w $PWD/o/data/obs-plugins/win-dshow/obs-virtualcam-module$b.dll)"; echo "registro $b $?"; done
+          reg query 'HKLM\SOFTWARE\Classes\CLSID\{A3FCE0F5-3493-419F-958A-ABA1250EC20B}\InprocServer32' //ve
+          for t in "1280 720" "720 1280"; do echo "== $t"; node .github/vcam-diag.mjs $t & sleep 3
+          timeout 40 node_modules/electron/dist/electron.exe .github/vcam-ver.cjs; wait; done
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo mdutil -a -i off || true
+      - run: npm ci && node node_modules/electron/install.js
+      - run: |
+          csrutil status; sw_vers; groups; ls -ld /Applications
+          curl -sL -o o.dmg https://github.com/obsproject/obs-studio/releases/download/32.1.0/OBS-Studio-32.1.0-macOS-Intel.dmg; mkdir m; hdiutil attach -nobrowse -readonly -mountpoint $PWD/m o.dmg >/dev/null; ditto m/OBS.app /Applications/OBS.app; hdiutil detach m -force
+          systemextensionsctl list
+          H=$PWD/casa; mkdir -p "$H/Library/Application Support/obs-studio"; printf '[General]\nEnableAutoUpdates=false\nLastVersion=536936448\nMacOSPermissionsDialogLastShown=1000\n' > "$H/Library/Application Support/obs-studio/global.ini"; printf '[General]\nFirstRun=true\n' > "$H/Library/Application Support/obs-studio/user.ini"
+          CFFIXED_USER_HOME=$H /Applications/OBS.app/Contents/MacOS/OBS --multi --disable-updater --disable-missing-files-check --minimize-to-tray > obs.log 2>&1 & 
+          sleep 25; grep -i "extension\|virtual" obs.log; systemextensionsctl list
+          sudo plutil -p /Library/SystemExtensions/db.plist | head -80
+          screencapture -x pantalla.png || true
+      - run: |
+          sudo cp /Library/SystemExtensions/db.plist db.plist; sudo chmod 644 db.plist
+          sudo /usr/bin/python3 - <<'P' || true
+          import plistlib
+          p='/Library/SystemExtensions/db.plist'; d=plistlib.load(open(p,'rb'))
+          for e in d.get('extensions',[]):
+              print(e.get('identifier'), e.get('state')); e['state']='activated_enabled'
+          plistlib.dump(d,open(p,'wb'))
+          P
+          sudo launchctl kickstart -k system/com.apple.sysextd || sudo pkill -9 sysextd; sleep 12; systemextensionsctl list
+          for t in "1280 720" "720 1280"; do echo "== $t"; sudo -E env "PATH=$PATH" node .github/vcam-diag.mjs $t & sleep 4
+          perl -e 'alarm 38; exec @ARGV' node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .github/vcam-ver.cjs; wait; done
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: "*.png" }
