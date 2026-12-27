@@ -22,6 +22,7 @@ jobs:
           sudo plutil -p /Library/SystemExtensions/db.plist | head -80
           screencapture -x pantalla.png || true
       - run: |
+          set +e
           sudo cp /Library/SystemExtensions/db.plist db.plist; sudo chmod 644 db.plist
           sudo /usr/bin/python3 - <<'P' || true
           import plistlib
