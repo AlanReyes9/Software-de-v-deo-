@@ -1,25 +1,20 @@
 import { app, net, BrowserWindow } from 'electron';
-import WebSocket from 'ws';
-import { Chat, jsonAfter } from '../src/main/chat.js';
+import { Chat } from '../src/main/chat.js';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 app.whenReady().then(async () => {
-  const H = { headers: { 'user-agent': UA, 'accept-language': 'es', cookie: 'SOCS=CAI; PREF=hl=es' } };
   const t = async (name, f) => { try { console.log(name, await f()); } catch (e) { console.log(name, 'ERR', e.message); } };
   const jobs = [];
-  for (const c of ['@LofiGirl', '@aljazeeraenglish', '@SkyNews']) jobs.push(t('yt ' + c, async () => {
-    const h = await (await net.fetch(`https://www.youtube.com/${c}/live`, H)).text(); const d = jsonAfter(h, 'ytInitialData');
-    const key = /"INNERTUBE_API_KEY":"([\w-]+)"/.exec(h)?.[1]; const v = /"INNERTUBE_CLIENT_VERSION":"([\d.]+)"/.exec(h)?.[1];
-    const r = await (await net.fetch(`https://www.youtube.com/youtubei/v1/navigation/resolve_url?key=${key}&prettyPrint=false`, { method: 'POST', headers: { ...H.headers, 'content-type': 'application/json' }, body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: v } }, url: `https://www.youtube.com/${c}/live` }) })).json();
-    return JSON.stringify({ cve: d?.currentVideoEndpoint?.watchEndpoint?.videoId, resolve: r.endpoint?.watchEndpoint?.videoId, keys: Object.keys(r.endpoint || r) });
-  }));
-  for (const u of ['wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false', 'wss://ws-us2.pusher.com/app/eb1d5f283081a78b932c?protocol=7&client=js&version=7.6.0&flash=false']) for (const ua of [true, false]) jobs.push(t(`pusher ${u.slice(28, 40)} ${ua}`, () => new Promise((r) => { const ws = new WebSocket(u, ua ? { headers: { 'user-agent': UA } } : {}); let o = ''; ws.on('open', () => ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: 'chatrooms.668.v2' } }))); ws.on('message', (m) => { o += String(m).slice(0, 200) + ' | '; }); ws.on('error', (e) => { o += e.message; }); ws.on('close', (c, m) => r(`${o} cerrado ${c} ${m}`)); setTimeout(() => r(o.slice(0, 600)), 8000); })));
-  jobs.push(t('kick js', async () => { const h = await (await net.fetch('https://kick.com/xqc')).text(); const js = [...new Set([...h.matchAll(/\/_next\/static\/chunks\/[\w./%()-]+\.js/g)].map((m) => m[0]))]; const out = []; await Promise.all(js.slice(0, 80).map(async (p) => { const b = await (await net.fetch('https://kick.com' + p)).text().catch(() => ''); for (const m of b.matchAll(/.{60}pusher.{0,140}/gi)) if (/key|cluster|[0-9a-f]{20}/i.test(m[0])) out.push(m[0]); })); return js.length + '\n' + out.slice(0, 8).join('\n'); }));
-  let tk = [];
-  jobs.push(t('tiktok lista', async () => { const w = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { sandbox: true, partition: 'tk' } }); w.webContents.setAudioMuted(true); await w.loadURL('https://www.tiktok.com/live', { userAgent: UA }).catch(() => {}); for (let i = 0; i < 8 && !tk.length; i++) { await new Promise((r) => setTimeout(r, 2000)); tk = await w.webContents.executeJavaScript(`[...new Set([...document.querySelectorAll('a[href*="/live"]')].map(a=>/@([\\w.]+)\\/live/.exec(a.href)?.[1]).filter(Boolean))].slice(0,4)`); } const x = w.webContents.getURL(); w.destroy(); return x + ' ' + tk.join(); }));
+  jobs.push(t('kick js', async () => { const h = await (await net.fetch('https://kick.com/xqc')).text(); const js = [...new Set([...h.matchAll(/\/_next\/static\/chunks\/[\w./%()-]+\.js/g)].map((m) => m[0]))]; const out = []; await Promise.all(js.map(async (p) => { const b = await (await net.fetch('https://kick.com' + p)).text().catch(() => ''); for (const m of b.matchAll(/.{160}(app_key|realtime\/|\/realtime|centrifugo"\s*:|chatrooms\.\$\{).{0,240}/gi)) out.push(m[0].slice(0, 440)); })); return js.length + '\n' + out.slice(0, 14).join('\n--\n'); }));
+  jobs.push(t('kick red', async () => { const w = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { sandbox: true, partition: 'kk' } }); w.webContents.setAudioMuted(true); const seen = []; const d = w.webContents.debugger; d.attach('1.3'); d.on('message', (_e, m, p) => { if (m === 'Network.webSocketCreated') seen.push('WS ' + p.url.slice(0, 200)); if (m === 'Network.webSocketFrameSent') seen.push('> ' + p.response.payloadData.slice(0, 200)); if (m === 'Network.webSocketFrameReceived' && seen.filter((x) => x[0] === '<').length < 10) seen.push('< ' + p.response.payloadData.slice(0, 500)); if (m === 'Network.requestWillBeSent' && /realtime|pusher|centrif|websocket|chat/i.test(p.request.url) && !/_next/.test(p.request.url)) seen.push('REQ ' + p.request.method + ' ' + p.request.url.slice(0, 200)); }); w.loadURL('https://kick.com/xqc', { userAgent: UA }).catch(() => {}); await d.sendCommand('Network.enable'); await new Promise((r) => setTimeout(r, 25000)); w.destroy(); return '\n' + seen.slice(0, 40).join('\n'); }));
   await Promise.all(jobs);
   const chat = new Chat({ fetch: (u, o) => net.fetch(u, o) }); const count = {};
   chat.on('messages', (m) => m.forEach((x) => { count[x.platform] = (count[x.platform] || 0) + 1; if (count[x.platform] <= 3) console.log(x.platform, JSON.stringify({ n: x.name.length, t: x.text.length, foto: chat.photos.get(x.id)?.slice(-40) })); }));
-  tk.slice(0, 3).forEach((v) => chat.connect({ platform: 'tiktok', target: v }));
-  setTimeout(() => { console.log(chat.list().map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join('\n')); console.log('mensajes', JSON.stringify(count)); app.exit(0); }, 30000);
+  chat.connect({ platform: 'youtube', target: '@SkyNews' }); chat.connect({ platform: 'youtube', target: '@LofiGirl' });
+  const names = 'skynews,abcnews,cbsnews,nbcnews,foxnews,livenowfox,gbnews,newsmax,telemundo,univision,noticiastelemundo,n12news,tvn24,dwnews,france24,euronews,aljazeera,bbcnews,qvc,nasa,twitch,ufc,wwe,espn,tiktokshop,cnn,cnnbrasil,rtve,antena3noticias,lasexta,milenio,eluniversal,infobae,rppnoticias,caracoltv,noticiasrcn'.split(',');
+  const { TikTokLiveConnection } = await import('tiktok-live-connector'); const live = [];
+  await Promise.all(names.map(async (n) => { try { if (await new TikTokLiveConnection(n, {}).fetchIsLive()) live.push(n); } catch (e) { if (n === 'skynews') console.log('tt', e.message.slice(0, 200)); } }));
+  console.log('tiktok en directo', live.join());
+  live.slice(0, 3).forEach((v) => chat.connect({ platform: 'tiktok', target: v }));
+  setTimeout(() => { console.log(chat.list().map((x) => `${x.platform}:${x.target} ${x.state} ${x.error}`).join('\n')); console.log('mensajes', JSON.stringify(count)); app.exit(0); }, 25000);
 });
 app.on('window-all-closed', () => {});

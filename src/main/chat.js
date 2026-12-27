@@ -116,7 +116,7 @@ class Link {
     const headers = { cookie: 'SOCS=CAI; PREF=hl=es' };
     if (!video) {
       const html = await (await this.get(youtube + page, { headers })).text();
-      video = /<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/.exec(html)?.[1];
+      video = jsonAfter(html, 'ytInitialData')?.currentVideoEndpoint?.watchEndpoint?.videoId;
       if (!video) throw new Error('El canal no está en directo ahora mismo');
     }
     const html = await (await this.get(`${youtube}/live_chat?is_popout=1&v=${video}`, { headers })).text();

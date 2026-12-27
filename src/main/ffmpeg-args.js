@@ -71,14 +71,15 @@ export function clipArgs({ file, start, end, format, focus = 50 }, out) {
 export function relayArgs(url) {
   return ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:1',
     '-fflags', '+genpts', '-f', 'mpegts', '-i', 'pipe:0',
-    '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-flvflags', 'no_duration_filesize', '-f', 'flv', url];
+    '-c', 'copy', ...(/^srt:/i.test(url) ? ['-f', 'mpegts'] : ['-bsf:a', 'aac_adtstoasc', '-flvflags', 'no_duration_filesize', '-f', 'flv']), url];
 }
 
 export function buildUrl(server, key) {
   const s = String(server || '').trim();
   const k = String(key || '').trim();
-  if (!/^rtmps?:\/\/[^\s/]+/i.test(s)) throw new Error('La dirección debe empezar por rtmp:// o rtmps://');
+  if (!/^(rtmps?|srt):\/\/[^\s/]+/i.test(s)) throw new Error('La dirección debe empezar por rtmp://, rtmps:// o srt://');
   if (/\s/.test(s) || /\s/.test(k)) throw new Error('La dirección o la clave contienen espacios');
+  if (/^srt:/i.test(s)) return k ? `${s}${s.includes('?') ? '&' : '?'}streamid=${encodeURIComponent(k)}` : s;
   return k ? `${s.replace(/\/+$/, '')}/${k.replace(/^\/+/, '')}` : s;
 }
 

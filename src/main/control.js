@@ -85,7 +85,7 @@ export function obsRequest(type, d, st, cmd) {
 
 const xml = (s) => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 const TF = (b) => (b ? 'True' : 'False');
-const VTYPE = { camara: 'Capture', mic: 'Audio', pantalla: 'Capture', lista: 'VideoList', imagen: 'Image', rotulo: 'GT', color: 'Colour', web: 'Browser' };
+const VTYPE = { camara: 'Capture', mic: 'Audio', pantalla: 'Capture', lista: 'VideoList', imagen: 'Image', rotulo: 'GT', color: 'Colour', web: 'Browser', division: 'Colour', flujo: 'Stream', fotos: 'Photos' };
 
 export function vmixXml(st) {
   const n = (id) => st.inputs.findIndex((i) => i.id === id) + 1;
@@ -111,7 +111,7 @@ export function vmixFunction(q, st, cmd) {
   }
   const V = {
     Cut: () => cmd({ cmd: 'cut', id: need() }), CutDirect: () => cmd({ cmd: 'cut', id: need() }), QuickPlay: () => cmd({ cmd: 'cut', id: need() }), ActiveInput: () => cmd({ cmd: 'cut', id: need() }),
-    Fade: () => cmd({ cmd: 'auto', type: 'mezclar', id: need(), ms }), Merge: () => cmd({ cmd: 'auto', type: 'mezclar', id: need(), ms }), Wipe: () => cmd({ cmd: 'auto', type: 'barrido', id: need(), ms }), Cube: () => cmd({ cmd: 'auto', type: 'cubo', id: need(), ms }), CubeZoom: () => cmd({ cmd: 'auto', type: 'cubo', id: need(), ms }),
+    Fade: () => cmd({ cmd: 'auto', type: 'mezclar', id: need(), ms }), Merge: () => cmd({ cmd: 'auto', type: 'fusion', id: need(), ms }), Wipe: () => cmd({ cmd: 'auto', type: 'barrido', id: need(), ms }), Cube: () => cmd({ cmd: 'auto', type: 'cubo', id: need(), ms }), Slide: () => cmd({ cmd: 'auto', type: 'deslizar', id: need(), ms }), Zoom: () => cmd({ cmd: 'auto', type: 'zoom', id: need(), ms }), CrossZoom: () => cmd({ cmd: 'auto', type: 'cruce', id: need(), ms }), Fly: () => cmd({ cmd: 'auto', type: 'volar', id: need(), ms }), FlyRotate: () => cmd({ cmd: 'auto', type: 'girar', id: need(), ms }), Stinger1: () => cmd({ cmd: 'auto', type: 'cortinilla', id: need(), ms }), CubeZoom: () => cmd({ cmd: 'auto', type: 'cubo', id: need(), ms }),
     PreviewInput: () => cmd({ cmd: 'preview', id: need() }),
     PreviewInputNext: () => step(1), PreviewInputPrevious: () => step(-1),
     FadeToBlack: () => cmd({ cmd: 'black' }), OverlayInputAllOff: () => [0, 1, 2, 3].forEach((i) => cmd({ cmd: 'layer', i, on: false })),
@@ -121,7 +121,8 @@ export function vmixFunction(q, st, cmd) {
     SetVolume: () => cmd({ cmd: 'volume', id: need(), db: toDb((Number(value) / 100) ** 4) }), SetMasterVolume: () => cmd({ cmd: 'volume', master: true, db: toDb((Number(value) / 100) ** 4) }),
     MasterAudio: () => cmd({ cmd: 'mute', master: true, on: !st.master.mute }), MasterAudioOn: () => cmd({ cmd: 'mute', master: true, on: false }), MasterAudioOff: () => cmd({ cmd: 'mute', master: true, on: true }),
     Play: () => cmd({ cmd: 'media', id: need(), action: 'play' }), Pause: () => cmd({ cmd: 'media', id: need(), action: 'pause' }), PlayPause: () => cmd({ cmd: 'media', id: need(), action: 'toggle' }), Restart: () => cmd({ cmd: 'media', id: need(), action: 'restart' }), NextItem: () => cmd({ cmd: 'media', id: need(), action: 'next' }), PreviousItem: () => cmd({ cmd: 'media', id: need(), action: 'prev' }),
-    SetText: () => { const f = q.get('SelectedName') || q.get('SelectedIndex') || '0'; cmd({ cmd: 'text', id: need(), field: f === '1' || /^sub/i.test(f) ? 'sub' : 'text', value: value ?? '' }); },
+    SetText: () => { const f = q.get('SelectedName') || q.get('SelectedIndex') || '0'; cmd({ cmd: 'text', id: need(), field: f === '0' ? 'text' : f === '1' || /^sub/i.test(f) ? 'sub' : f, value: value ?? '' }); },
+    StartCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'start' }), PauseCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'toggle' }), StopCountdown: () => cmd({ cmd: 'clock', id: need(), action: 'reset' }), NextTitlePreset: () => cmd({ cmd: 'row', id: need(), d: 1 }), PreviousTitlePreset: () => cmd({ cmd: 'row', id: need(), d: -1 }),
     SetTransitionDuration1: () => cmd({ cmd: 'duration', value: Number(value) }), Snapshot: () => cmd({ cmd: 'photo' }), ReplaySaveLastSeconds: () => cmd({ cmd: 'clip', seconds: Number(value) || undefined })
   };
   function step(d) { const k = st.inputs.findIndex((i) => i.id === st.pvw); const i = st.inputs[(k + d + st.inputs.length) % st.inputs.length]; if (i) cmd({ cmd: 'preview', id: i.id }); }

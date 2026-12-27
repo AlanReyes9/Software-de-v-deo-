@@ -135,6 +135,18 @@ export class Outputs extends EventEmitter {
     this.report(kind);
   }
 
+  // Añade o quita un destino sin tocar a los demás.
+  setDest(kind, dest, on) {
+    const out = this.active.get(kind);
+    if (!out || out.stopping) return 0;
+    const old = out.relays.find((r) => r.dest.id === dest.id);
+    out.relays = out.relays.filter((r) => r !== old);
+    if (on) out.relays.push(new Relay(this.ffmpeg, dest, () => this.report(kind)));
+    old?.stop();
+    this.report(kind);
+    return out.relays.length;
+  }
+
   write(kind, chunk) {
     const out = this.active.get(kind);
     if (!out || !out.proc.stdin.writable) return;

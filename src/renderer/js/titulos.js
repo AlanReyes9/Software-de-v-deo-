@@ -232,7 +232,14 @@ function placer(list, w, h, base) {
 
 const out3 = (p) => 1 - (1 - p) ** 3;
 // env: { elapsed, now, show 0-1, leaving, base, image(src), initial }
+// En un cuadro alto los textos largos se reparten en más renglones en vez de encogerse.
+const narrow = (d) => ({ ...d, els: d.els.map((e) => (e.k !== 'texto' || e.source === 'cinta' || e.w <= 640 ? e : { ...e, w: 640, x: e.align === 'center' ? e.x + (e.w - 640) / 2 : e.align === 'right' ? e.x + e.w - 640 : e.x, lines: e.lines > 1 ? Math.min(20, e.lines * 2) : 1 })) });
+const lum = (c) => [1, 3, 5].reduce((s, i, k) => s + parseInt(c.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][k], 0) / 255;
+// El color principal, aclarado cuando se usa como letra sobre un fondo oscuro.
+const inked = (c, back) => (lum(back) < 0.4 && lum(c) < 0.55 ? `#${[1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * 0.5 + 127).toString(16).padStart(2, '0')).join('')}` : c);
+
 export function drawTitle(ctx, d, w, h, env) {
+  if (h >= w) d = narrow(d);
   const list = layout(ctx, d, env); const at = placer(list, w, h, env.base ?? 80);
   const show = env.show ?? 1; const type = env.leaving ? d.out : d.in; const n = list.length;
   ctx.textBaseline = 'middle';
@@ -251,7 +258,7 @@ export function drawTitle(ctx, d, w, h, env) {
       else if (type === 'derecha') ctx.translate((w - r.x) * (1 - q), 0); else if (type === 'subir') ctx.translate(0, (h - r.y) * (1 - q)); else if (type === 'bajar') ctx.translate(0, -(r.y + r.h) * (1 - q));
       else if (type === 'zoom') { ctx.globalAlpha *= q; const c = [r.x + r.w / 2, r.y + r.h / 2]; const z = 0.7 + 0.3 * q; ctx.translate(...c); ctx.scale(z, z); ctx.translate(-c[0], -c[1]); }
     }
-    const color = isHex(e.color) ? e.color : d.colors[e.color]; const round = (Math.min(r.w, r.h) / 2) * (e.round / 100);
+    const color = isHex(e.color) ? e.color : e.k === 'texto' && e.color === 'a' ? inked(d.colors.a, d.colors.b) : d.colors[e.color]; const round = (Math.min(r.w, r.h) / 2) * (e.round / 100);
     if (e.k === 'caja') { ctx.fillStyle = color; ctx.beginPath(); if (round) ctx.roundRect(r.x, r.y, r.w, r.h, round); else ctx.rect(r.x, r.y, r.w, r.h); ctx.fill(); } else if (e.k === 'imagen') {
       const img = env.image?.(e.src);
       if (img) {

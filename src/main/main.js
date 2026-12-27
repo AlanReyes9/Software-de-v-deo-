@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session, desktopCapturer, safeStorage, screen, shell, systemPreferences, Menu, powerSaveBlocker, utilityProcess, MessageChannelMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, desktopCapturer, safeStorage, screen, shell, systemPreferences, Menu, powerSaveBlocker, utilityProcess, MessageChannelMain, net } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,8 @@ import { WebSources } from './web-sources.js';
 import { Control } from './control.js';
 import { Ptz, PROTOCOLS } from './ptz.js';
 import { ObsEngine } from './obs-engine.js';
+import { Chat, PLATFORMS } from './chat.js';
+import { Flows } from './flujo.js';
 import { CameraSetup } from './vcam-setup.js';
 import crypto from 'node:crypto';
 import { ENCODERS, buildUrl, safeFileName, stamp } from './ffmpeg-args.js';
@@ -43,6 +45,9 @@ let clips = null;
 const toUi = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
 const web = new WebSources(path.join(here, 'web-preload.cjs'), toUi);
 const control = new Control();
+const flows = new Flows(ffmpegPath);
+// Las pruebas sustituyen las plataformas reales por servidores locales.
+const chat = new Chat({ fetch: (u, o) => net.fetch(u, o), urls: process.env.CABINA_CHAT_PRUEBA ? JSON.parse(process.env.CABINA_CHAT_PRUEBA) : {} });
 let obs = null;
 const ptz = new Ptz();
 
@@ -52,7 +57,7 @@ const noGpuFile = () => path.join(app.getPath('userData'), 'sin-grafica');
 const lastSessionFile = () => path.join(app.getPath('userData'), 'ultima-sesion.json');
 const defaults = () => ({
   height: 720, fps: 30, encoder: 'auto', streamKbps: 4500, recordKbps: 8000, audioKbps: 160,
-  folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H', ndiOut: '', ndiName: 'Cabina Studio',
+  folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], chats: [], clipBuffer: 120, recordFormat: 'H', ndiOut: '', ndiName: 'Cabina Studio',
   vcam: { format: 'H', box: false },
   gpu: process.platform === 'darwin' ? 'integrada' : 'auto', memory: 'auto',
   control: { obs: false, vmix: false, lan: false, obsPort: 4455, vmixPort: 8088 }
@@ -84,9 +89,19 @@ function getControlPassword(s) {
 }
 const publicSettings = ({ controlSecret, ...s }) => ({
   ...s, controlPassword: getControlPassword({ ...s, controlSecret }), controlErrors: control.errors, canEncrypt: canEncrypt(),
-  destinations: s.destinations.map(({ secret, ...d }) => ({ ...d, hasKey: !!(secret || sessionKeys.get(d.id)) }))
+  destinations: s.destinations.map(({ secret, ...d }) => ({ ...d, hasKey: !!(secret || sessionKeys.get(d.id)) })), chats: s.chats.map(({ secret, ...c }) => c)
 });
 const clamp = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : def);
+
+// Claves y tokens se guardan cifrados; si el equipo no puede cifrar, duran lo que dure la sesión.
+function withSecret(out, key, before) {
+  const prev = before.find((o) => o.id === out.id);
+  if (key) {
+    if (canEncrypt()) out.secret = safeStorage.encryptString(String(key).trim()).toString('base64');
+    else sessionKeys.set(out.id, String(key).trim());
+  } else if (prev?.secret) out.secret = prev.secret;
+  return out;
+}
 
 function saveSettings(input) {
   const old = loadSettings();
@@ -110,16 +125,7 @@ function saveSettings(input) {
     }
   };
   if (Array.isArray(input.destinations)) {
-    next.destinations = input.destinations.map((d) => {
-      const id = String(d.id);
-      const prev = old.destinations.find((o) => o.id === id);
-      const out = { id, name: String(d.name || 'Destino'), server: String(d.server || '').trim(), format: d.format === 'V' ? 'V' : 'H', enabled: !!d.enabled };
-      if (d.key) {
-        if (canEncrypt()) out.secret = safeStorage.encryptString(String(d.key).trim()).toString('base64');
-        else sessionKeys.set(id, String(d.key).trim());
-      } else if (prev?.secret) out.secret = prev.secret;
-      return out;
-    });
+    next.destinations = input.destinations.map((d) => withSecret({ id: String(d.id), name: String(d.name || 'Destino').slice(0, 60), server: String(d.server || '').trim(), format: d.format === 'V' ? 'V' : 'H', enabled: !!d.enabled }, d.key, old.destinations));
   }
   writeAtomic(settingsFile(), JSON.stringify(next, null, 2));
   return publicSettings(next);
@@ -192,6 +198,16 @@ function startVcam() {
   child.on('exit', () => { if (vcam !== child) return; vcam = null; if (!quitting) toUi('vcam:fall'); });
 }
 
+const destFor = (d) => {
+  const key = keyFor(d);
+  try { return { id: d.id, name: d.name, key, url: buildUrl(d.server, key) }; } catch (e) { throw new Error(`${d.name}: ${e.message}`); }
+};
+// Páginas oficiales donde cada plataforma da la clave de emisión.
+const HELP = {
+  youtube: 'https://studio.youtube.com/channel/UC/livestreaming', facebook: 'https://www.facebook.com/live/producer', twitch: 'https://dashboard.twitch.tv/settings/stream', kick: 'https://dashboard.kick.com/channel/stream',
+  tiktok: 'https://www.tiktok.com/live/producer', instagram: 'https://www.instagram.com', x: 'https://studio.x.com', linkedin: 'https://www.linkedin.com/video/golive/'
+};
+
 /* ---------- IPC ---------- */
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
@@ -247,11 +263,8 @@ function registerIpc() {
       const file = path.join(s.folder, `${safeFileName(opts?.name || 'Programa')}_${vertical ? 'vertical_' : ''}${stamp()}.mp4`);
       outputs.start(kind, { mode: 'file', ...base, videoKbps: s.recordKbps, file });
     } else {
-      const destinations = s.destinations.filter((d) => d.enabled && (d.format === 'V') === vertical).map((d) => {
-        const key = keyFor(d);
-        try { return { id: d.id, name: d.name, key, url: buildUrl(d.server, key) }; } catch (e) { throw new Error(`${d.name}: ${e.message}`); }
-      });
-      if (!destinations.length) throw new Error('No hay ningún destino activado. Añádelo en Ajustes.');
+      const destinations = s.destinations.filter((d) => d.enabled && (d.format === 'V') === vertical).map(destFor);
+      if (!destinations.length) throw new Error('No hay ningún destino activado. Añádelo en Multistream.');
       outputs.start(kind, { mode: 'stream', ...base, videoKbps: s.streamKbps, destinations });
     }
     if (blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
@@ -261,6 +274,41 @@ function registerIpc() {
     if (e.sender === win?.webContents) outputs.write(kind, Buffer.from(buf));
   });
   handle('output:stop', (kind) => outputs.stop(kind));
+  // Suma o quita un destino con la emisión en marcha. Devuelve cuántos quedan en esa salida.
+  handle('output:dest', (id, on) => {
+    const d = loadSettings().destinations.find((x) => x.id === id);
+    if (!d) throw new Error('Ese destino ya no existe');
+    return outputs.setDest(d.format === 'V' ? 'streamV' : 'stream', on ? destFor(d) : { id }, !!on);
+  });
+  handle('open:help', (which) => { const u = HELP[which]; if (u) shell.openExternal(u); });
+
+  const storeChats = (fn) => { const s = loadSettings(); writeAtomic(settingsFile(), JSON.stringify({ ...s, chats: fn(s.chats) }, null, 2)); };
+  const link = (c) => chat.connect({ ...c, token: keyFor(c) });
+  handle('chat:start', () => { for (const c of loadSettings().chats) { try { link(c); } catch { /* conexión guardada que ya no vale */ } } return chat.list(); });
+  handle('chat:connect', (c) => {
+    if (!PLATFORMS[c?.platform]) throw new Error('Plataforma desconocida');
+    const item = withSecret({ id: crypto.randomUUID(), platform: c.platform, target: String(c.target || '').trim().slice(0, 300) }, c.token, []);
+    link(item); storeChats((l) => [...l, item]);
+  });
+  handle('chat:disconnect', (id) => { chat.disconnect(id); sessionKeys.delete(id); storeChats((l) => l.filter((c) => c.id !== id)); });
+  handle('chat:photo', (id) => chat.photo(String(id)).catch(() => ''));
+  chat.on('state', (l) => toUi('chat:state', l));
+  chat.on('messages', (l) => toUi('chat:messages', l));
+
+  handle('flow:open', (id, cfg) => flows.open(String(id), cfg || {}));
+  handle('flow:close', (id) => flows.close(String(id)));
+  handle('flow:addresses', () => flows.addresses());
+  handle('csv:open', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lista de textos', extensions: ['csv', 'txt'] }] });
+    if (r.canceled) return null;
+    const b = fs.readFileSync(r.filePaths[0]); if (b.length > 5e6) throw new Error('El archivo es demasiado grande');
+    // Excel suele guardar en la codificación de Windows en vez de en UTF-8.
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+  });
+  handle('csv:save', async (text, name) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${safeFileName(name || 'Textos')}.csv`, filters: [{ name: 'Lista de textos', extensions: ['csv'] }] });
+    if (r.canceled) return ''; fs.writeFileSync(r.filePath, `\uFEFF${text}`); return r.filePath;
+  });
   outputs.on('status', (st) => {
     if (win && !win.isDestroyed()) win.webContents.send('output:status', st);
     if (!outputs.busy.length && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
@@ -378,8 +426,8 @@ const knownSessions = new Set();
 /* ---------- Ventanas ---------- */
 function setupSession() {
   const ses = session.defaultSession;
-  ses.protocol.handle('cabina', (req) => serve(req, rendererRoot));
-  const ok = new Set(['media', 'display-capture', 'fullscreen', 'speaker-selection']);
+  ses.protocol.handle('cabina', (req) => { const u = new URL(req.url); return u.pathname === '/flujo' ? flows.response(u.searchParams.get('i')) : serve(req, rendererRoot); });
+  const ok = new Set(['media', 'display-capture', 'fullscreen', 'speaker-selection', 'local-fonts']);
   const isOurs = (u) => String(u || '').startsWith(ORIGIN);
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(isOurs(wc?.getURL()) && ok.has(perm)));
   ses.setPermissionCheckHandler((_wc, perm, origin) => isOurs(origin) && ok.has(perm));
@@ -432,6 +480,7 @@ function createWindow() {
     web.closeAll(); ptz.close();
     const n = ndi; ndi = null; n?.kill();
     const v = vcam; vcam = null; v?.kill();
+    chat.stopAll(); flows.stopAll();
     Promise.all([outputs.stopAll(), control.stop(), obs.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
   });
   win.loadURL(`${ORIGIN}/index.html`);
