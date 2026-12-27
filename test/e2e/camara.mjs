@@ -21,7 +21,10 @@ async function open() {
   app = await _electron.launch({ executablePath: packed || require('electron'), args, env });
   page = await app.firstWindow(); page.setDefaultTimeout(process.env.CABINA_LENTO ? 25000 : 6000);
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.waitForFunction(() => window.cabinaEngine?.frames > 5);
+  await page.waitForFunction(() => window.cabinaEngine?.frames > 5).catch(async (e) => {
+    const st = await Promise.race([page.evaluate(() => ({ listo: document.readyState, visible: document.visibilityState, fotogramas: window.cabinaEngine?.frames, url: location.href })).catch((x) => x.message), sleep(3000).then(() => 'la página no responde')]);
+    console.log('El programa no arrancó:', JSON.stringify(st), errors); throw e;
+  });
 }
 const close = () => Promise.race([app.close().catch(() => {}), sleep(8000)]);
 await open();
