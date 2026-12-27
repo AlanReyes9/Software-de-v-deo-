@@ -10,9 +10,9 @@ const shots = (...l) => l.map(([name, x, y, z]) => ({ name, x, y, z }));
 export const SETS = {
   informativo: { name: 'Informativo', desk: true, boxes: [tv([44.9, 21.58, 43.32, 43.3]), person(-6, 16, 66, 62)], shots: shots(['General', 50, 50, 1], ['Medio', 36, 46, 1.45], ['Corto', 28, 42, 2.1], ['Pantalla', 67, 43, 1.9]) },
   entrevista: { name: 'Entrevista', desk: true, boxes: [tv([36.08, 28.84, 27.83, 27.81]), person(-9, 20, 62, 57), person(47, 20, 62, 57)], shots: shots(['General', 50, 50, 1], ['Los dos', 50, 47, 1.25], ['Izquierda', 22, 45, 2], ['Derecha', 78, 45, 2]) },
-  loft: { name: 'Loft', desk: true, boxes: [tv([53.31, 31.21, 28.36, 28.4]), person(-1, 15, 66, 63)], shots: shots(['General', 50, 50, 1], ['Medio', 40, 46, 1.4], ['Corto', 32, 42, 2.1], ['Pantalla', 68, 46, 2.2]) },
+  loft: { name: 'Loft', desk: true, boxes: [tv([53.31, 31.21, 28.36, 28.4]), person(1, 15, 61, 60)], shots: shots(['General', 50, 50, 1], ['Medio', 40, 46, 1.4], ['Corto', 32, 42, 2.1], ['Pantalla', 68, 46, 2.2]) },
   deportes: { name: 'Deportes', desk: true, boxes: [tv([11.44, 29.78, 25.24, 25.34]), tv([63.32, 29.78, 25.24, 25.34]), person(17, 14, 66, 62)], shots: shots(['General', 50, 50, 1], ['Medio', 50, 46, 1.45], ['Corto', 50, 40, 2.1]) },
-  presentacion: { name: 'Presentación', desk: false, boxes: [tv([16.85, 19.94, 48.04, 48]), person(41, 16, 82, 82)], shots: shots(['General', 50, 50, 1], ['Medio', 60, 46, 1.35], ['Corto', 80, 36, 2.2], ['Pantalla', 41, 44, 1.9]) },
+  presentacion: { name: 'Presentación', desk: false, boxes: [tv([16.85, 19.94, 48.04, 48]), person(39, 16, 86, 86)], shots: shots(['General', 50, 50, 1], ['Medio', 60, 46, 1.35], ['Corto', 80, 36, 2.2], ['Pantalla', 41, 44, 1.9]) },
   propio: { name: 'Con tus imágenes', desk: false, boxes: [person(17, 14, 66, 84)], shots: shots(['General', 50, 50, 1], ['Medio', 50, 46, 1.5], ['Corto', 50, 40, 2.2]) }
 };
 export const SPEEDS = { corte: ['Corte', 0], rapida: ['Rápida', 900], media: ['Media', 2200], lenta: ['Lenta', 5000] };
