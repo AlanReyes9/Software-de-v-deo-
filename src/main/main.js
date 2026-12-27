@@ -12,6 +12,7 @@ import { WebSources } from './web-sources.js';
 import { Control } from './control.js';
 import { Ptz, PROTOCOLS } from './ptz.js';
 import { ObsEngine } from './obs-engine.js';
+import { CameraSetup } from './vcam-setup.js';
 import crypto from 'node:crypto';
 import { ENCODERS, buildUrl, safeFileName, stamp } from './ffmpeg-args.js';
 
@@ -52,6 +53,7 @@ const lastSessionFile = () => path.join(app.getPath('userData'), 'ultima-sesion.
 const defaults = () => ({
   height: 720, fps: 30, encoder: 'auto', streamKbps: 4500, recordKbps: 8000, audioKbps: 160,
   folder: path.join(app.getPath('videos'), 'Cabina Studio'), destinations: [], clipBuffer: 120, recordFormat: 'H', ndiOut: '', ndiName: 'Cabina Studio',
+  vcam: { format: 'H', box: false },
   gpu: process.platform === 'darwin' ? 'integrada' : 'auto', memory: 'auto',
   control: { obs: false, vmix: false, lan: false, obsPort: 4455, vmixPort: 8088 }
 });
@@ -177,6 +179,19 @@ function startNdi() {
   });
 }
 
+/* ---------- Cámara virtual ---------- */
+let vcam = null;
+let vcamSetup = null;
+// Cada encendido usa un proceso nuevo: macOS solo ve en él las cámaras que existían al arrancar.
+function startVcam() {
+  vcam?.kill();
+  const child = (vcam = utilityProcess.fork(path.join(here, 'vcam-worker.js'), [], { serviceName: 'Cabina Cámara' }));
+  const { port1, port2 } = new MessageChannelMain();
+  child.postMessage('port', [port1]);
+  win.webContents.postMessage('vcam:port', null, [port2]);
+  child.on('exit', () => { if (vcam !== child) return; vcam = null; if (!quitting) toUi('vcam:fall'); });
+}
+
 /* ---------- IPC ---------- */
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
@@ -271,6 +286,11 @@ function registerIpc() {
     return r.canceled ? null : r.filePaths[0];
   });
   handle('ndi:start', () => { ndiFalls = []; startNdi(); });
+  handle('vcam:start', () => startVcam());
+  handle('vcam:status', () => vcamSetup.status());
+  handle('vcam:install', () => vcamSetup.install());
+  handle('vcam:approve', () => shell.openExternal(parseInt(os.release(), 10) >= 24 ? 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension' : 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security'));
+  handle('vcam:save', (v) => { writeAtomic(settingsFile(), JSON.stringify({ ...loadSettings(), vcam: { format: v?.format === 'V' ? 'V' : 'H', box: !!v?.box } }, null, 2)); });
   handle('ptz', (cfg, action, args) => {
     if (!PROTOCOLS[cfg?.proto]) throw new Error('Protocolo PTZ desconocido');
     return ptz.send(cfg, String(action), args || {});
@@ -411,6 +431,7 @@ function createWindow() {
     quitting = true;
     web.closeAll(); ptz.close();
     const n = ndi; ndi = null; n?.kill();
+    const v = vcam; vcam = null; v?.kill();
     Promise.all([outputs.stopAll(), control.stop(), obs.stop()]).finally(() => { fs.rmSync(bufferDir(), { recursive: true, force: true }); app.quit(); });
   });
   win.loadURL(`${ORIGIN}/index.html`);
@@ -447,6 +468,7 @@ else {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     clips = new Clips(ffmpegPath, bufferDir(), () => loadSettings().folder);
     obs = new ObsEngine(path.join(app.getPath('userData'), 'motor-obs'));
+    vcamSetup = new CameraSetup(app.getPath('userData'), obs);
     web.setup();
     setupSession();
     registerIpc();

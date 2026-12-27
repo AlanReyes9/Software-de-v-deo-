@@ -1,3 +1,4 @@
+import { icon } from './icons.js';
 export const $ = (id) => document.getElementById(id);
 
 export function h(tag, props = {}, ...kids) {
@@ -34,7 +35,7 @@ export function openDialog(title, body, buttons = [], cls = '') {
   d.className = cls;
   const close = () => d.close();
   d.replaceChildren(
-    h('div', { class: 'dh' }, h('h2', {}, title), h('button', { onclick: close, 'aria-label': 'Cerrar' }, '✕')),
+    h('div', { class: 'dh' }, h('h2', {}, title), h('button', { onclick: close, 'aria-label': 'Cerrar' }, icon('close'))),
     h('div', { class: 'db-body' }, [body].flat().filter(Boolean)),
     h('div', { class: 'df' }, buttons.length ? buttons : h('button', { class: 'accent', onclick: close }, 'Listo'))
   );

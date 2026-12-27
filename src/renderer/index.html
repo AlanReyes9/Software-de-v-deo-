@@ -11,10 +11,13 @@
 <header id="top">
   <strong class="brand">Cabina</strong>
   <input id="s-name" aria-label="Nombre del programa" value="Mi programa" maxlength="80">
-  <div class="group" id="session"><button id="s-new">Nuevo</button><button id="s-open">Abrir</button><button id="s-last">Última</button><button id="s-save">Guardar</button><button id="s-saveas">Guardar como</button></div>
+  <button id="s-save">Guardar</button>
+  <button id="s-menu" popovertarget="session" aria-haspopup="menu">Sesión</button>
+  <div id="session" popover><button id="s-new">Nueva</button><button id="s-open">Abrir…</button><button id="s-last">Recuperar la última</button><button id="s-saveas">Guardar como…</button></div>
   <span class="grow"></span>
   <div id="clocks"></div>
   <span class="grow"></span>
+  <span id="stats"></span>
   <div class="tools" id="tools"></div>
 </header>
 <main>
@@ -36,19 +39,16 @@
     </div>
   </section>
   <section id="lower">
-    <div id="left"><div id="tabline"><nav id="tabs"></nav><span class="grow"></span><div id="ads"></div></div><div id="tiles"></div></div>
+    <div id="left"><div id="tabline"><button id="f-add" class="accent"></button><nav id="tabs"></nav><span class="grow"></span><div id="ads"></div></div><div id="tiles"></div></div>
     <aside id="ptz" hidden></aside>
     <aside id="mixer"><div id="strips"></div></aside>
   </section>
 </main>
 <footer id="foot">
-  <button id="f-add" class="accent"></button>
-  <span class="sep"></span>
-  <button id="f-rec"></button><button id="f-live"></button>
+  <button id="f-rec" class="out"></button><button id="f-live" class="out"></button><button id="f-cam" class="out"></button>
   <div class="join"><button id="f-clip"></button><select id="f-clip-s" aria-label="Duración del clip"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option></select><button id="f-clips">Ver clips</button></div>
-  <span class="sep"></span>
+  <span id="dests"></span><span class="grow"></span>
   <button id="f-vert"></button><button id="f-auto"></button><button id="f-ptz"></button><button id="f-mixer"></button>
-  <span id="dests"></span><span class="grow"></span><span id="stats"></span>
 </footer>
 <div id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>

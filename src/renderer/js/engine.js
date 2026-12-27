@@ -329,6 +329,7 @@ export class Engine extends EventTarget {
       this.ndi.frame('V', this.vertical, now);
     }
     this.ndi.frame('H', this.program, now);
+    this.vcam?.frame(now);
     if (this.back && this.frames % 2 === 0) this.back.ctx.drawImage(this.program, 0, 0, 640, 360);
     for (const s of this.sources) s.idle?.(!this.needed(s.id), now);
     this.mixer.update((id) => this.air(id), this.black.level);

@@ -64,7 +64,7 @@ try {
   await page.click('dialog .df button'); await sleep(3500);
   await app.evaluate(({ app: a }) => a.quit()).catch(() => {}); await app.close().catch(() => {});
   ({ app, page } = await launch());
-  await page.click('#s-last');
+  await page.click('#s-menu').then(() => page.click('#s-last'));
   const again = await until('escena recuperada', () => ev(async () => { const s = await window.cabina.obsStatus(); return s.state === 'activo' ? window.cabina.obsContent().catch(() => null) : null; }), 90000);
   assert.equal(again.items[0]?.name, 'Rojo'); assert.equal(again.items[0].filters.length, 1);
   await until('señal tras reabrir', () => ev(() => cabinaEngine.sources[0].el?.videoWidth > 0), 30000);

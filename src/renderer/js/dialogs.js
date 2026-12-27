@@ -1,4 +1,5 @@
 import { h, field, check, select, openDialog, toast, cleanError } from './dom.js';
+import { icon } from './icons.js';
 import { obsDialog } from './obs-ui.js';
 import { inviteLink } from './calls.js';
 import { PTZ_KINDS, PTZ_PORT } from './ptz-ui.js';
@@ -44,6 +45,8 @@ const KINDS = [
   ['color', 'Color o barras', 'Fondo liso o carta de ajuste']
 ];
 
+const KIND_ICON = { camara: 'cam', llamada: 'user', ndi: 'network', mic: 'mic', pantalla: 'screen', lista: 'film', imagen: 'image', rotulo: 'title', web: 'web', motor: 'plugin', color: 'bars' };
+
 const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(cleanError(e), true); } };
 
 export function addDialog(engine) {
@@ -64,7 +67,7 @@ export function addDialog(engine) {
     else if (type === 'llamada') callDialog(engine, await engine.add({ type, name: `Invitado ${engine.sources.filter((s) => s.type === 'llamada').length + 1}` }));
     else await liveDialog(engine, type);
   });
-  const close = openDialog('Añadir entrada', h('div', { class: 'types' }, KINDS.map(([t, n, d]) => h('button', { 'data-type': t, onclick: () => pick(t) }, h('b', {}, n), h('small', {}, d)))), [h('button', { onclick: () => close() }, 'Cancelar')]);
+  const close = openDialog('Añadir entrada', h('div', { class: 'types' }, KINDS.map(([t, n, d]) => h('button', { 'data-type': t, onclick: () => pick(t) }, icon(KIND_ICON[t]), h('span', {}, h('b', {}, n), h('small', {}, d))))), [h('button', { onclick: () => close() }, 'Cancelar')]);
 }
 
 const NDI_NOTE = 'NDI® es una marca registrada de Vizrt NDI AB. Más información en ndi.video';
@@ -397,8 +400,14 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
     dst,
     h('button', { id: 'dst-add', onclick: () => { s.destinations.push({ id: crypto.randomUUID(), name: 'Destino', server: '', key: '', format: 'H', enabled: true }); draw(); } }, '+ Añadir destino')
   ];
-  const close = openDialog('Ajustes', body.filter(Boolean), [
+  // Cada título abre una sección; el índice de la izquierda lleva a ella.
+  const nav = h('nav', { 'aria-label': 'Secciones' }); const pages = h('div'); let page;
+  for (const el of body.filter(Boolean)) {
+    if (el.tagName === 'H3') { const sec = h('section'); page = sec; pages.append(sec); nav.append(h('button', { onclick: () => sec.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, el.textContent)); }
+    page.append(el);
+  }
+  const close = openDialog('Ajustes', h('div', { class: 'sections' }, nav, pages), [
     h('button', { onclick: () => close() }, 'Cancelar'),
     h('button', { class: 'accent', id: 'ok', onclick: run(async () => { await onSaved(s); close(); }) }, 'Guardar ajustes')
-  ]);
+  ], 'mid');
 }

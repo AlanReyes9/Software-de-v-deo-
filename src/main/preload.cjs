@@ -4,6 +4,8 @@ const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 // El puerto de NDI se entrega tal cual a la página: por él viajan imagen y sonido.
 ipcRenderer.on('ndi:port', (e) => window.postMessage('ndi-port', window.location.origin, e.ports));
 
+ipcRenderer.on('vcam:port', (e) => window.postMessage('vcam-port', window.location.origin, e.ports));
+
 contextBridge.exposeInMainWorld('cabina', {
   getSettings: call('settings:get'),
   saveSettings: call('settings:save'),
@@ -29,6 +31,11 @@ contextBridge.exposeInMainWorld('cabina', {
   onWebFrame: (fn) => ipcRenderer.on('web:frame', (_e, ...a) => fn(...a)),
   onWebState: (fn) => ipcRenderer.on('web:state', (_e, ...a) => fn(...a)),
   ndiStart: call('ndi:start'),
+  vcamStart: call('vcam:start'),
+  vcamStatus: call('vcam:status'),
+  vcamInstall: call('vcam:install'),
+  vcamApprove: call('vcam:approve'),
+  vcamSave: call('vcam:save'),
   ptz: call('ptz'),
   obsStatus: call('obs:status'),
   obsSetup: call('obs:setup'),
@@ -45,6 +52,7 @@ contextBridge.exposeInMainWorld('cabina', {
   onObsOffer: (fn) => ipcRenderer.on('obs:offer', (_e, sdp) => fn(sdp)),
   sendState: (s) => ipcRenderer.send('control:state', s),
   onCommand: (fn) => ipcRenderer.on('control:command', (_e, c) => fn(c)),
+  onVcamFall: (fn) => ipcRenderer.on('vcam:fall', () => fn()),
   onNotice: (fn) => ipcRenderer.on('notice', (_e, m) => fn(m)),
   savePhoto: call('photo:save'),
   showFile: call('file:show'),

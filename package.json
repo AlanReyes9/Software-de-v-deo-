@@ -21,7 +21,9 @@
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**/*",
-      "node_modules/@grandi/**/*"
+      "node_modules/@grandi/**/*",
+      "node_modules/koffi/**/*",
+      "node_modules/@koromix/**/*"
     ],
     "directories": {
       "output": "dist"

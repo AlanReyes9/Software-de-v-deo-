@@ -164,9 +164,9 @@ try {
 
   await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }); }, f('culto.cabina'));
   await page.click('#s-save'); await until('sesión', () => fs.existsSync(f('culto.cabina')));
-  await page.click('#s-new'); await page.click('#ok');
+  await page.click('#s-menu').then(() => page.click('#s-new')); await page.click('#ok');
   await until('vacía', () => ev(() => cabinaEngine.sources.length === 0));
-  await pick('culto.cabina'); await page.click('#s-open');
+  await pick('culto.cabina'); await page.click('#s-menu').then(() => page.click('#s-open'));
   await until('restaurada', () => ev(() => cabinaEngine.sources.length === 7 && cabinaEngine.sources[4].pip.shape === 'circulo' && cabinaEngine.sources[1].duration > 29 && cabinaEngine.sources[0].el?.videoWidth > 0));
   ok('guardar y abrir sesión');
 

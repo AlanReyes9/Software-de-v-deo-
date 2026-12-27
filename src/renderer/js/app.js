@@ -7,6 +7,8 @@ import { Capture, hardwareH264 } from './capture.js';
 import { verticalDialog } from './lienzo-ui.js';
 import { icon } from './icons.js';
 import { PtzPanel } from './ptz-ui.js';
+import { VirtualCamera } from './vcam.js';
+import { cameraDialog } from './vcam-ui.js';
 import { clipsDialog } from './clips-ui.js';
 import { addDialog, editDialog, settingsDialog, pipDialog, pluginsDialog, dragPip } from './dialogs.js';
 
@@ -32,14 +34,15 @@ styleSel.title = 'Transición de AUTO y de la palanca';
 const clk = { rec: h('b', {}, '00:00'), live: h('b', {}, '00:00'), now: h('b', {}) };
 $('center').append(
   h('button', { class: 'cut', onclick: () => engine.cut() }, 'Corte'),
-  auto,
-  h('div', { class: 'keys' }, Object.entries(TRANSITIONS).map(([k, n]) => h('button', { 'data-tr': k, onclick: () => engine.go(k) }, n))),
-  h('label', {}, styleSel, durSel), tbar, ftb
+  h('div', { class: 'deck' }, auto,
+    h('div', { class: 'keys' }, Object.entries(TRANSITIONS).map(([k, n]) => h('button', { 'data-tr': k, title: `${n} ahora`, onclick: () => engine.go(k) }, icon(k), n))),
+    h('label', {}, styleSel, durSel), ftb),
+  h('div', { class: 'lever' }, tbar)
 );
 $('clocks').append(clk.now, h('span', { class: 'lamp', id: 'l-rec' }, 'Grabando', clk.rec), h('span', { class: 'lamp', id: 'l-live' }, 'En vivo', clk.live));
 
-const setLabel = (el, ic, text) => el.replaceChildren(...[ic && icon(ic), text].filter(Boolean));
-setLabel($('f-add'), 'plus', 'Añadir entrada'); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Auto TV'); setLabel($('f-ptz'), 'ptz', 'PTZ'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
+const setLabel = (el, ic, text, sub) => el.replaceChildren(...[ic && icon(ic), sub ? h('span', { class: 'duo' }, h('b', {}, text), h('small', {}, sub)) : text].filter(Boolean));
+setLabel($('f-add'), 'plus', 'Añadir entrada'); $('s-menu').append(icon('down')); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Auto TV'); setLabel($('f-ptz'), 'ptz', 'PTZ'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
 for (const [id, ic, title, text] of [['b-out', 'screen', 'Abrir el programa en otra pantalla o proyector'], ['b-photo', 'photo', 'Guardar una foto del programa'], ['b-folder', 'folder', 'Abrir la carpeta de grabaciones'], ['b-help', 'keys', 'Atajos de teclado'], ['b-plugins', 'plugin', 'Plugins de OBS y vMix', 'Plugins'], ['b-settings', 'gear', 'Ajustes', 'Ajustes']]) {
   $('tools').append(h('button', { id, title, 'aria-label': title }, icon(ic), text));
 }
@@ -148,9 +151,9 @@ function makeStrip(name, st, meter, isMaster) {
   }
   const ctx = cv.getContext('2d');
   const grad = ctx.createLinearGradient(0, 160, 0, 0);
-  [[0, '#28b463'], [0.68, '#3ed07e'], [0.8, '#ffb02e'], [0.94, '#ff4b55'], [1, '#ff4b55']].forEach(([p, c]) => grad.addColorStop(p, c));
+  [[0, '#1f9d5b'], [0.68, '#3ddc84'], [0.8, '#ffb224'], [0.94, '#ff4d4f'], [1, '#ff4d4f']].forEach(([p, c]) => grad.addColorStop(p, c));
   return { root, sync, meter, draw(dt) {
-    ctx.fillStyle = '#0e1013'; ctx.fillRect(0, 0, 8, 160); ctx.fillRect(10, 0, 8, 160);
+    ctx.fillStyle = '#0f1114'; ctx.fillRect(0, 0, 8, 160); ctx.fillRect(10, 0, 8, 160);
     ctx.fillStyle = grad;
     meter.read(dt).forEach((v, i) => { const y = 160 * Math.min(1, (v - DB_MIN) / -DB_MIN); ctx.fillRect(i * 10, 160 - y, 8, y); });
   } };
@@ -232,16 +235,23 @@ setInterval(async () => {
   const now = performance.now(); const fps = Math.round(((engine.frames - lastFrames) * 1000) / (now - lastStat));
   lastFrames = engine.frames; lastStat = now;
   $('stats').title = st ? `Cabina usa unos ${st.own} MB. Todos los programas juntos ocupan el ${st.ram}% de la memoria del equipo, sin contar la caché que el sistema libera cuando hace falta.` : '';
-  $('stats').textContent = `${fps} fps${st ? `   CPU ${st.cpu}%   Cabina ${(st.own / 1000).toFixed(1).replace('.', ',')} GB   Equipo ${st.ram}%${st.disk != null ? `   Libre ${st.disk.toFixed(0)} GB` : ''}` : ''}`;
+  const stat = (k, v, bad) => h('span', { class: bad ? 'bad' : '' }, k, h('b', {}, v));
+  $('stats').replaceChildren(...[stat('fps ', String(fps), fps < engine.fps * 0.8), st && stat('CPU ', `${st.cpu}%`, st.cpu > 85), st && stat('Cabina ', `${(st.own / 1000).toFixed(1).replace('.', ',')} GB`), st && stat('Equipo ', `${st.ram}%`, st.ram > 90), st?.disk != null && stat('Libre ', `${st.disk.toFixed(0)} GB`, st.disk < 5)].filter(Boolean));
 }, 2000);
 
 /* ---------- Grabar, emitir y repetición ---------- */
 const btnOf = { record: $('f-rec'), stream: $('f-live') };
 const textOf = { record: ['Grabar', 'Detener grabación'], stream: ['Emitir en vivo', 'Detener emisión'] };
 const destState = {};
+const SHAPE = { H: 'Horizontal', V: 'Vertical', HV: 'Horizontal y vertical' };
+function labelOutput(kind) {
+  const act = settings.destinations.filter((d) => d.enabled);
+  const sub = kind === 'record' ? SHAPE[settings.recordFormat] : act.length === 1 ? act[0].name : act.length ? `${act.length} destinos` : 'Sin destino';
+  setLabel(btnOf[kind], kind === 'record' ? 'rec' : 'live', textOf[kind][on(kind) ? 1 : 0], sub);
+}
 function showOutput(kind) {
   btnOf[kind].classList.toggle('on', on(kind));
-  setLabel(btnOf[kind], kind === 'record' ? 'rec' : 'live', textOf[kind][on(kind) ? 1 : 0]);
+  labelOutput(kind);
   if (kind === 'stream' && !on('stream')) $('dests').replaceChildren();
   syncVertical(); sendState();
 }
@@ -249,12 +259,21 @@ function showOutput(kind) {
 // El cuadro vertical solo se compone cuando alguien lo ve o lo usa.
 let verticalView = false;
 let editing = false;
+let camOpen = false; // el cuadro de la cámara enseña las dos formas
+const vcam = (engine.vcam = new VirtualCamera(engine, () => {
+  const b = $('f-cam'); b.classList.toggle('on', vcam.on);
+  setLabel(b, 'cam', 'Cámara virtual', vcam.on ? `Encendida, ${vcam.format === 'V' ? 'vertical' : 'horizontal'}` : 'Apagada');
+  syncVertical();
+}));
+$('f-cam').onclick = () => { camOpen = true; syncVertical(); cameraDialog(engine, vcam, () => desk?.vcamSave({ format: vcam.format, box: vcam.box }), () => { camOpen = false; syncVertical(); }); };
+desk?.onVcamFall(() => { if (vcam.on) { vcam.stop(); toast('La cámara virtual se cerró. Vuelve a encenderla.', true); } });
 function syncVertical() {
   engine.vLocked = !!(caps.recordV || caps.streamV);
   engine.sizeVertical();
-  engine.verticalOn = verticalView || editing || !!(caps.recordV || caps.streamV) || engine.ndi.out.includes('V');
+  engine.verticalOn = verticalView || editing || !!(caps.recordV || caps.streamV) || engine.ndi.out.includes('V') || vcam.vertical || camOpen;
   $('v-edit').disabled = editing;
   $('vert').hidden = !engine.verticalOn; $('stage').classList.toggle('has-vert', engine.verticalOn);
+  $('stage').style.setProperty('--vr', engine.verticalOn ? engine.vertical.width / engine.vertical.height : 0.5625);
   $('f-vert').classList.toggle('on', engine.verticalOn);
 }
 
@@ -315,7 +334,7 @@ async function toggleOutput(kind) {
 $('v-edit').onclick = () => { editing = true; syncVertical(); verticalDialog(engine, () => { editing = false; syncVertical(); }); };
 $('f-rec').onclick = () => toggleOutput('record');
 $('f-live').onclick = () => (on('stream') ? confirmBox('¿Terminar la emisión?', 'Los espectadores dejarán de ver el programa.', 'Terminar', () => toggleOutput('stream')) : toggleOutput('stream'));
-$('f-vert').onclick = () => { if (caps.recordV || caps.streamV || engine.ndi.out.includes('V')) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };
+$('f-vert').onclick = () => { if (caps.recordV || caps.streamV || engine.ndi.out.includes('V') || vcam.vertical) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };
 
 async function syncBuffer(restart = false) {
   if (!desk) return;
@@ -415,6 +434,7 @@ $('s-new').onclick = () => confirmBox('Nueva sesión', 'Se quitarán todas las e
 $('s-open').onclick = replaceSession(async () => { const r = await desk?.openSession(); if (r) { sessionPath = r.file; await restore(r.data, r.data.name || r.name); } });
 $('s-save').onclick = guard(() => save(false));
 $('s-saveas').onclick = guard(() => save(true));
+for (const b of $('session').children) b.addEventListener('click', () => $('session').hidePopover());
 $('s-last').onclick = replaceSession(async () => { const d = await desk?.lastSession(); if (d) { sessionPath = null; await restore(d, d.name); } else toast('Todavía no hay una sesión anterior.'); });
 setInterval(() => {
   // Copia automática; una sesión vacía no pisa la última útil.
@@ -436,6 +456,7 @@ $('b-settings').onclick = guard(() => settingsDialog(engine, settings, !!(on('re
   if (video) { await stopOne('buffer'); engine.setup(settings.height, settings.fps); }
   await syncNdi();
   await syncBuffer(true);
+  showOutput('record'); showOutput('stream');
   engine.changed();
   toast('Ajustes guardados');
 }));
@@ -448,7 +469,8 @@ $('b-help').onclick = () => openDialog('Atajos de teclado', h('div', { class: 'f
 /* ---------- Barra inferior ---------- */
 $('f-add').onclick = () => addDialog(engine);
 $('f-auto').onclick = () => { engine.ads.auto = !engine.ads.auto; engine.ads.played = 0; if (engine.ads.auto && !engine.ads.list) toast('Auto TV repetirá la lista al aire. Elige una lista de publicidad para insertar pausas.'); engine.changed(); };
-$('f-mixer').onclick = () => { $('mixer').hidden = !$('mixer').hidden; };
+$('f-mixer').onclick = () => { $('mixer').hidden = !$('mixer').hidden; $('f-mixer').classList.toggle('on', !$('mixer').hidden); };
+$('f-mixer').classList.add('on');
 
 document.addEventListener('keydown', (e) => {
   if ($('dlg').open || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -479,6 +501,7 @@ navigator.mediaDevices?.addEventListener('devicechange', () => {
 
 if (desk) settings = await desk.getSettings();
 engine.setup(settings.height, settings.fps);
+vcam.set(settings.vcam?.format || 'H', !!settings.vcam?.box);
 if (localStorage.sink) engine.mixer.ctx.setSinkId?.(localStorage.sink).catch(() => { localStorage.removeItem('sink'); });
 showOutput('record'); showOutput('stream');
 render();
