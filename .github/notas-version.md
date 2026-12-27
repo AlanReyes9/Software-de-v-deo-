@@ -24,3 +24,4 @@ El instalador no está firmado. Si aparece SmartScreen, pulsa **Más informació
 - La conversión con PowerPoint y con Keynote no se ha podido probar, porque no los tenemos en los equipos de prueba. Con LibreOffice sí. Si falla, exporta a PDF.
 - El retardo guarda imagen todo el tiempo mientras la entrada exista: quítala cuando no la uses.
 - El rendimiento con tu tarjeta gráfica no se ha podido medir. Haz una prueba antes de un directo.
+- En Mac, una videollamada real de principio a fin no se ha podido comprobar en nuestros equipos; en Windows sí. Haz una llamada de prueba antes de un directo.
