@@ -252,3 +252,4 @@ h3{margin:6px 0 0;font-size:12px;font-weight:600}
 .gallery img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}.mini.own{display:grid;place-items:center}.mini.own .ico{width:28px;height:28px}
 .gallery.slides{max-height:300px;overflow:auto;padding:2px}.gallery.slides canvas{object-fit:contain;background:#000}
 .edit2 .chips .on{background:var(--act)}
+.edit2 .vstage{overflow:clip;overflow-clip-margin:9px}.edit2 .chips{margin:0}.edit2 .chips .ico{vertical-align:-3px;margin-right:5px}
