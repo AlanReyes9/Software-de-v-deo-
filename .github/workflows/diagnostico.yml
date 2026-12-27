@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { estado: [activated_enabled, activated_enabling, activated_waiting_to_enable] } }
+    strategy: { fail-fast: false, matrix: { estado: [activated_enabling] } }
     env: { ESTADO: '${{ matrix.estado }}' }
     runs-on: macos-15-intel
     timeout-minutes: 14
@@ -42,10 +42,13 @@ jobs:
           sudo pkill -9 -f registerassistantservice; sudo pkill -9 cameracaptured; sleep 4
           system_profiler SPCameraDataType; ps ax | grep -i "camera-extension\|registerassist" | grep -v grep
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"
-          sudo log show --last 1m --style compact --predicate 'process == "sysextd"' | grep -iv "xpc\|policy" | tail -25 | cut -c1-260
+          for D in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do sudo sqlite3 "$D" "create temp table t as select * from access where service='kTCCServiceMicrophone'; select client,auth_value from t; update t set service='kTCCServiceCamera',auth_value=2; insert or replace into access select * from t; drop table t;"; done; sudo pkill -9 tccd; sleep 2
           pkill OBS || true
-          for t in "1280 720" "720 1280"; do echo "== $t"; sudo -E env "PATH=$PATH" node .github/vcam-diag.mjs $t & sleep 4
-          perl -e 'alarm 38; exec @ARGV' node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .github/vcam-ver.cjs; wait; done
+          FF=node_modules/ffmpeg-static/ffmpeg
+          for t in "1280 720" "720 1280"; do echo "== $t"; node .github/vcam-diag.mjs $t & sleep 4
+          n=$(echo $t | tr -d ' '); perl -e 'alarm 12; exec @ARGV' $FF -hide_banner -y -f avfoundation -framerate 60 -i "OBS Virtual Camera" -frames:v 40 -update 1 ff$n.png 2>&1 | grep -i "video:\|error\|format\|size\|not" | tail -6
+          for q in "10:10" "in_w-30:10" "10:in_h-30" "in_w-30:in_h-30" "in_w/2-60:in_h/2-60"; do $FF -v error -i ff$n.png -vf "crop=20:20:$q,scale=1:1" -f rawvideo -pix_fmt rgb24 - | xxd -p; done
+          perl -e 'alarm 25; exec @ARGV' node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .github/vcam-ver.cjs; screencapture -x pantalla$n.png; pkill -f vcam-ver; wait; done
         timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         if: always()
