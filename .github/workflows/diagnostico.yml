@@ -2,7 +2,7 @@ name: Diagnóstico
 on: workflow_dispatch
 jobs:
   chat:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

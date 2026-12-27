@@ -1,9 +1,12 @@
 import { cleanPip } from './pip.js';
 import { Call, token } from './calls.js';
 import { cleanPtz } from './ptz-ui.js';
+import { boxesFor, cleanSplit } from './division.js';
+import { FONT, cleanDoc, drawTitle, fields, findField, fromOld, fromTemplate, clock } from './titulos.js';
+
+export { clock };
 
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
-export const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
 
 // En vertical cada entrada decide si llena el cuadro (recortando, con foco ajustable), si se ve
 // completa sobre su propio fondo desenfocado o si solo se ajusta.
@@ -22,15 +25,20 @@ function place(ctx, img, iw, ih, w, h, src) {
   if (!iw || !ih) return;
   const tall = h >= w;
   const box = src.box; // encuadre propio dentro del lienzo vertical
-  const free = box && box.fit !== 'auto';
-  const mode = free ? box.fit : tall ? src.vFit : src.fit;
-  let dw = w; let dh = h;
-  if (mode !== 'estirar') {
+  // Tamaño y encuadre de la imagen para un recuadro dado.
+  const look = (b) => {
+    const free = b && b.fit !== 'auto';
+    const mode = free ? b.fit : tall ? src.vFit : src.fit;
     const s = mode === 'llenar' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
-    dw = iw * s; dh = ih * s;
+    const k = (b ? b.zoom : 100) / 100;
+    return { mode, dw: (mode === 'estirar' ? w : iw * s) * k, dh: (mode === 'estirar' ? h : ih * s) * k, fx: free ? b.fx / 100 : tall ? src.vFocus / 100 : 0.5, fy: free ? b.fy / 100 : 0.5 };
+  };
+  // En una fusión se pasa de un encuadre al otro sin saltos.
+  let { mode, dw, dh, fx, fy } = look(box?.morph ? box.morph.b : box);
+  if (box?.morph) {
+    const a = look(box.morph.a); const { p } = box.morph;
+    dw = a.dw + (dw - a.dw) * p; dh = a.dh + (dh - a.dh) * p; fx = a.fx + (fx - a.fx) * p; fy = a.fy + (fy - a.fy) * p;
   }
-  if (box) { dw *= box.zoom / 100; dh *= box.zoom / 100; }
-  const focus = free ? box.fx / 100 : tall ? src.vFocus / 100 : 0.5;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
   if (src.mirror && img !== src.frozen) { ctx.translate(w, 0); ctx.scale(-1, 1); }
@@ -41,7 +49,7 @@ function place(ctx, img, iw, ih, w, h, src) {
     ctx.imageSmoothingQuality = g;
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, w, h);
   }
-  ctx.drawImage(img, (w - dw) * (src.mirror ? 1 - focus : focus), (h - dh) * (free ? box.fy / 100 : 0.5), dw, dh);
+  ctx.drawImage(img, (w - dw) * (src.mirror ? 1 - fx : fx), (h - dh) * fy, dw, dh);
   ctx.restore();
 }
 
@@ -330,89 +338,78 @@ class Playlist extends Source {
   toJSON() { return { ...this.base(), items: this.items.map(({ name, path }) => ({ name, path })), index: this.index, loop: this.loop, autoplay: this.autoplay }; }
 }
 
-export const TITLE_KINDS = { tercio: 'Tercio inferior', completo: 'Texto a pantalla completa (versículo, aviso)', cinta: 'Cinta de noticias', reloj: 'Reloj', cuenta: 'Cuenta atrás' };
-
-function wrap(ctx, text, max) {
-  const lines = [];
-  for (const par of text.split('\n')) {
-    let line = '';
-    for (const word of par.split(' ')) {
-      const t = line ? `${line} ${word}` : word;
-      if (line && ctx.measureText(t).width > max) { lines.push(line); line = word; } else line = t;
-    }
-    lines.push(line);
-  }
-  return lines;
-}
-
-export const clock = (s) => {
-  const t = Math.max(0, Math.floor(s));
-  const p = (n) => String(n).padStart(2, '0');
-  return (t >= 3600 ? `${p(Math.floor(t / 3600))}:` : '') + `${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
-};
-
 class Title extends Source {
   constructor(e, c) {
     super(e, c);
-    Object.assign(this, { kind: c.kind || 'tercio', text: c.text ?? 'Nombre y apellido', sub: c.sub ?? 'Cargo o tema', color: c.color || '#f28c1b', minutes: c.minutes || 5 });
-    this.startedAt = 0;
+    this.doc = c.doc ? cleanDoc(c.doc) : c.template ? fromTemplate(c.template) : fromOld(c);
+    this.rows = (Array.isArray(c.rows) ? c.rows : []).slice(0, 1000).map((r) => ({ name: String(r.name || ''), values: { ...r.values } }));
+    this.row = -1; this.show = 1; this.leaving = false; this.flip = null;
+    this.images = new Map();
+    this.reset();
   }
   get transparent() { return true; }
-  onAir() { this.startedAt = performance.now(); }
-  paint(ctx, w, h) {
-    const u = Math.min(w, h) / 720;
-    // En vertical se sube el rótulo: las apps tapan la parte baja con sus botones.
-    const base = h >= w ? h * (this.engine.layout.base / 100) : h;
-    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    const font = (px, wt = 700) => { ctx.font = `${wt} ${px * u}px ${FONT}`; };
-    if (this.kind === 'tercio') {
-      font(40); const a = ctx.measureText(this.text).width;
-      font(25, 500); const b = this.sub ? ctx.measureText(this.sub).width : 0;
-      const bw = Math.min(w - 130 * u, Math.max(a, b, 240 * u) + 56 * u);
-      const bh = (this.sub ? 108 : 74) * u; const x = (h >= w ? 36 : 64) * u; const y = base - 72 * u - bh;
-      ctx.fillStyle = 'rgba(8,14,22,.88)'; ctx.fillRect(x, y, bw, bh);
-      ctx.fillStyle = this.color; ctx.fillRect(x, y, 9 * u, bh);
-      ctx.fillStyle = '#fff'; font(40); ctx.fillText(this.text, x + 32 * u, y + 39 * u, bw - 48 * u);
-      if (this.sub) { ctx.fillStyle = '#d5deea'; font(25, 500); ctx.fillText(this.sub, x + 32 * u, y + 81 * u, bw - 48 * u); }
-    } else if (this.kind === 'completo') {
-      ctx.fillStyle = 'rgba(8,14,22,.9)'; ctx.fillRect(0, 0, w, h);
-      let size = 60; let lines;
-      do { font(size, 600); lines = wrap(ctx, this.text, w * 0.82); size -= 4; } while (lines.length * size * 1.35 * u > h * 0.68 && size > 18);
-      const lh = (size + 4) * 1.35 * u; const top = h * 0.46 - ((lines.length - 1) * lh) / 2;
-      ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-      lines.forEach((l, i) => ctx.fillText(l, w / 2, top + i * lh));
-      if (this.sub) { ctx.fillStyle = this.color; font(32); ctx.fillText(this.sub, w / 2, top + lines.length * lh + 20 * u, w * 0.8); }
-    } else if (this.kind === 'cinta') {
-      const y = base - 58 * u;
-      ctx.fillStyle = 'rgba(8,14,22,.92)'; ctx.fillRect(0, y, w, 58 * u);
-      font(27, 600);
-      const msg = `${this.text.replace(/\n+/g, '     •     ')}     •     `;
-      const mw = Math.max(1, ctx.measureText(msg).width);
-      const off = ((performance.now() / 1000) * 110 * u) % mw;
-      ctx.fillStyle = '#fff';
-      for (let x = -off; x < w; x += mw) ctx.fillText(msg, x, y + 30 * u);
-      if (this.sub) {
-        font(25); const tw = ctx.measureText(this.sub).width + 40 * u;
-        ctx.fillStyle = this.color; ctx.fillRect(0, y, tw, 58 * u);
-        ctx.fillStyle = '#fff'; ctx.fillText(this.sub, 20 * u, y + 30 * u);
-      }
-    } else {
-      const isClock = this.kind === 'reloj';
-      const left = this.startedAt ? this.minutes * 60 - (performance.now() - this.startedAt) / 1000 : this.minutes * 60;
-      const txt = isClock ? new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : clock(Math.ceil(left));
-      if (isClock) {
-        font(34); const tw = ctx.measureText(txt).width + 36 * u; const x = w - 48 * u - tw;
-        ctx.fillStyle = 'rgba(8,14,22,.88)'; ctx.fillRect(x, 40 * u, tw, 56 * u);
-        ctx.fillStyle = this.color; ctx.fillRect(x, 92 * u, tw, 4 * u);
-        ctx.fillStyle = '#fff'; ctx.fillText(txt, x + 18 * u, 67 * u);
-      } else {
-        ctx.fillStyle = 'rgba(8,14,22,.9)'; ctx.fillRect(0, 0, w, h);
-        ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; font(44, 600); ctx.fillText(this.text, w / 2, h * 0.33, w * 0.85);
-        ctx.fillStyle = this.color; font(170); ctx.fillText(txt, w / 2, h * 0.55);
-      }
-    }
+  get animated() { return true; }
+  get fadeMs() { return this.show === 1 && this.doc.in === 'corte' && this.doc.out === 'corte' ? 1 : Math.max(1, this.doc.ms); }
+  get hold() { return this.doc.hold; }
+  get text() { return fields(this.doc)[0]?.value ?? ''; } set text(v) { this.set('text', v); }
+  get sub() { return fields(this.doc)[1]?.value ?? ''; } set sub(v) { this.set('sub', v); }
+  set(key, v) { const f = findField(this.doc, key); if (f && !(key === 'sub' && !fields(this.doc)[1])) f.value = String(v).slice(0, 5000); }
+
+  // Reloj propio de cuentas atrás y cronómetros.
+  get running() { return this.since !== null; }
+  get elapsed() { return (this.gone + (this.since === null ? 0 : performance.now() - this.since)) / 1000; }
+  run(on = !this.running) { if (on === this.running) return; if (on) this.since = performance.now(); else { this.gone += performance.now() - this.since; this.since = null; } }
+  reset() { const on = this.since != null; this.gone = 0; this.since = on ? performance.now() : null; }
+  onAir() { if (this.doc.auto) { this.reset(); this.run(true); } }
+
+  // Cambia los textos. Si el título se está viendo, sale con el texto viejo y entra con el nuevo.
+  apply(values, images = {}) {
+    const put = () => { for (const e of this.doc.els) { if (e.k === 'texto' && values[e.id] !== undefined) e.value = String(values[e.id]); if (e.k === 'imagen' && images[e.id] !== undefined) e.src = images[e.id]; } };
+    this.flip?.put();
+    this.flip = null;
+    if (this.engine.live.has(this.id) && this.doc.ms > 50 && this.doc.in !== 'corte') this.flip = { at: performance.now(), put }; else put();
+    this.engine.changed();
   }
-  toJSON() { const { kind, text, sub, color, minutes } = this; return { ...this.base(), kind, text, sub, color, minutes }; }
+  useRow(i) { if (!this.rows.length) return; this.row = (i + this.rows.length) % this.rows.length; this.apply(this.rows[this.row].values); }
+
+  image(src) {
+    if (!src) return null;
+    let i = this.images.get(src);
+    if (!i) {
+      const el = new Image(); i = { el, ready: false };
+      if (this.images.size > 20) this.images.delete(this.images.keys().next().value);
+      this.images.set(src, i);
+      el.onload = () => { i.w = el.naturalWidth; i.h = el.naturalHeight; i.ready = true; };
+      el.src = /^(data|blob):/.test(src) ? src : mediaUrl(src);
+    }
+    return i.ready ? i : null;
+  }
+  paint(ctx, w, h) {
+    const now = performance.now(); let { show, leaving } = this;
+    if (this.flip) {
+      const p = (now - this.flip.at) / this.doc.ms;
+      if (p >= 1 && !this.flip.done) { this.flip.put(); this.flip.done = true; }
+      if (p >= 2) this.flip = null; else if (show >= 1) { leaving = p < 1; show = p < 1 ? 1 - p : p - 1; }
+    }
+    drawTitle(ctx, this.doc, w, h, { now, elapsed: this.elapsed, show, leaving, base: this.engine.layout.base, image: (src) => this.image(src) });
+  }
+  toJSON() { return { ...this.base(), doc: structuredClone(this.doc), rows: structuredClone(this.rows) }; }
+}
+
+// Varias entradas a la vez en un mismo cuadro.
+class Split extends Source {
+  constructor(e, c) { super(e, c); this.split = cleanSplit(c.split); }
+  paint(ctx, w, h) {
+    const { engine } = this;
+    if ((engine.depth || 0) > 3) return;
+    engine.depth = (engine.depth || 0) + 1;
+    try {
+      engine.drawBack(ctx, this.id, w, h);
+      for (const b of boxesFor(this.split, w, h)) engine.drawBox(ctx, b, w, h);
+      if (!this.split.boxes.some((b) => b.src)) card(ctx, w, h, this.name, 'Elige qué entrada va en cada recuadro');
+    } finally { engine.depth -= 1; }
+  }
+  toJSON() { return { ...this.base(), split: structuredClone(this.split) }; }
 }
 
 class Color extends Source {
@@ -615,7 +612,7 @@ class Motor extends LiveSource {
   paint(ctx, w, h) { if (this.el?.readyState >= 2) super.paint(ctx, w, h); else card(ctx, w, h, this.name, this.error || 'Iniciando el motor OBS…'); }
 }
 
-const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, color: Color };
+const TYPES = { motor: Motor, ndi: NdiSource, llamada: Guest, web: Web, camara: Camera, mic: Mic, pantalla: Screen, lista: Playlist, imagen: ImageSource, rotulo: Title, division: Split, color: Color };
 export const createSource = (engine, cfg) => {
   if (!TYPES[cfg.type]) throw new Error(`Tipo de entrada desconocido: ${cfg.type}`);
   return new TYPES[cfg.type](engine, cfg);
