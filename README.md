@@ -13,6 +13,7 @@ Mezclador de vídeo en vivo para escritorio: varias entradas, previa y programa,
 - **Vertical 9:16:** se compone a la vez que el horizontal, con encuadre propio por entrada. Se puede grabar y emitir en uno, otro o ambos.
 - **Lienzo vertical a tu gusto:** coloca el programa y cualquier entrada arrastrando, con plantillas, fondo, encuadre, esquinas redondeadas y formatos 9:16, 3:4, 4:5 y 1:1. El PiP tiene su propia posición en vertical.
 - **Rendimiento:** usa la tarjeta gráfica para componer, reproducir y codificar cuando está disponible (**Ajustes → Rendimiento** lo muestra); los vídeos que no se usan sueltan su memoria.
+- **Cámara virtual:** el programa aparece como una webcam en Zoom, Meet, TikTok Live Studio y otras, en horizontal o en vertical.
 - **Clips:** guarda los últimos 15, 30 o 60 segundos sin haber grabado; recorta y exporta en horizontal, vertical o cuadrado.
 - **Audio:** volumen, vúmetro, silencio, escucha individual, «audio sigue al vídeo» y limitador.
 - **Publicidad y Auto TV:** lanza anuncios al acabar el tema, o cada N temas, y vuelve solo a la lista.
@@ -40,6 +41,14 @@ Descarga el `.exe` de la [última versión](https://github.com/AlanReyes9/Softwa
 Requiere macOS 13.5 (Ventura) o posterior. Descarga el `.dmg` de la [última versión](https://github.com/AlanReyes9/Software-de-v-deo-/releases/latest), ábrelo y arrastra el programa a Aplicaciones.
 
 El programa no lleva firma de Apple. La primera vez macOS lo bloqueará: ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir igualmente**, o ejecuta en Terminal `xattr -dr com.apple.quarantine "/Applications/Cabina Studio.app"`. Después permite cámara, micrófono y red local cuando lo pida. Para capturar la pantalla, actívalo en **Grabación de pantalla** y vuelve a abrirlo.
+
+## Cámara virtual
+
+Pulsa **Cámara virtual**, elige horizontal o vertical y enciéndela. En la otra aplicación elige la cámara **OBS Virtual Camera**. Lleva solo imagen: el sonido se elige aparte.
+
+La primera vez hay que instalarla con el botón del mismo cuadro. Los sistemas exigen una cámara firmada y Cabina usa la oficial de [OBS Studio](https://obsproject.com) (GPL), que descarga de su página si no está. En Mac copia OBS a Aplicaciones, que debe seguir ahí, y hay que activar la extensión en **Ajustes del Sistema**. Mientras Cabina la usa, OBS no puede usarla a la vez.
+
+Algunas aplicaciones solo aceptan cámaras 16:9 y recortan o estiran la vertical: para ellas está **Centrar la vertical en una imagen 16:9**.
 
 ## Videollamadas y NDI
 

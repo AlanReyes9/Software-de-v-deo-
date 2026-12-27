@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   mac:
+    strategy: { fail-fast: false, matrix: { estado: [activated_enabled, activated_enabling, activated_waiting_to_enable] } }
+    env: { ESTADO: '${{ matrix.estado }}' }
     runs-on: macos-15-intel
     timeout-minutes: 14
     steps:
@@ -24,11 +26,12 @@ jobs:
       - run: |
           set +e
           sudo cp /Library/SystemExtensions/db.plist db.plist; sudo chmod 644 db.plist
-          sudo /usr/bin/python3 - <<'P' || true
-          import plistlib
+          sudo -E /usr/bin/python3 - <<'P' || true
+          import plistlib, os
           p='/Library/SystemExtensions/db.plist'; d=plistlib.load(open(p,'rb'))
           for e in d.get('extensions',[]):
-              print(e.get('identifier'), e.get('state')); e['state']='activated_enabled'
+              print(e.get('identifier'), e.get('state')); e['state']=os.environ['ESTADO']
+          d['bootUUID']='00000000-0000-4000-8000-000000000000'
           plistlib.dump(d,open(p,'wb'))
           P
           sudo launchctl kickstart -k system/com.apple.sysextd || sudo pkill -9 sysextd; sleep 6; systemextensionsctl list
@@ -39,11 +42,11 @@ jobs:
           sudo pkill -9 -f registerassistantservice; sudo pkill -9 cameracaptured; sleep 4
           system_profiler SPCameraDataType; ps ax | grep -i "camera-extension\|registerassist" | grep -v grep
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"
-          sudo log show --last 1m --style compact --predicate 'process == "registerassistantservice" OR subsystem CONTAINS "cmio"' | tail -30 | cut -c1-300
+          sudo log show --last 1m --style compact --predicate 'process == "sysextd"' | grep -iv "xpc\|policy" | tail -25 | cut -c1-260
           pkill OBS || true
           for t in "1280 720" "720 1280"; do echo "== $t"; sudo -E env "PATH=$PATH" node .github/vcam-diag.mjs $t & sleep 4
           perl -e 'alarm 38; exec @ARGV' node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .github/vcam-ver.cjs; wait; done
         timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: mac, path: "*.png" }
+        with: { name: 'mac-${{ matrix.estado }}', path: "*.png" }

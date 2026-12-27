@@ -173,9 +173,9 @@ h3{margin:10px 0 0;font-size:16px;font-weight:600}
 .sections h3{margin:0}
 @media (max-width:720px){.sections{grid-template-columns:1fr}.sections nav{display:none}}
 @media (max-width:1560px){#stats span:nth-child(n+4){display:none}}
-@media (max-width:1330px){#stats{display:none}#ads{display:none}#ads.is-auto{display:flex}}
-@media (max-width:1180px){#f-clips,.duo small{display:none}#stage,#stage.has-vert{gap:10px}}
-@media (max-height:800px){#center .cut,#center .auto{padding:8px 4px}.keys button{flex-direction:row;padding:7px 2px}.keys .ico{display:none}}
+@media (max-width:1330px){#stats{display:none}#tabline{gap:7px}#tabs button{padding:7px 6px}}
+@media (max-width:1180px){.duo small{display:none}#stage,#stage.has-vert{gap:10px}}
+@media (max-height:800px){#center .cut,#center .auto{padding:8px 4px}.keys button{flex-direction:row;padding:7px 2px}.keys .ico{display:none}#stage{flex-basis:51%}#lower{flex-basis:49%}#tiles{grid-template-columns:repeat(auto-fill,minmax(186px,206px));padding-top:8px}.row{padding-top:4px}.row button{padding-block:4px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #ptz{flex:none;width:384px;padding:9px 11px;overflow:auto;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:9px}
 .ptz-head{display:flex;gap:5px}.ptz-head select{flex:1}

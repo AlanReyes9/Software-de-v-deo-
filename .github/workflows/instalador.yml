@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         sistema: [windows-latest, macos-15-intel]
-        prueba: [run, nuevo, lienzo, red, obs, rendimiento]
+        prueba: [run, nuevo, lienzo, red, obs, rendimiento, camara]
     name: ${{ matrix.prueba }} (${{ matrix.sistema }})
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 15
@@ -110,6 +110,14 @@ jobs:
         run: node test/e2e/obs.mjs
         env:
           CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
+      # Instala la cámara de verdad y la abre como otra aplicación. En Mac hace falta una persona que la apruebe.
+      - name: Cámara virtual instalada en el sistema
+        if: always() && runner.os == 'Windows'
+        timeout-minutes: 6
+        run: node test/e2e/camara.mjs
+        env:
+          CABINA_APP: ${{ github.workspace }}/${{ matrix.app }}
+          CAMARA_REAL: '1'
       # Depende de un servicio externo: se informa, pero no bloquea el instalador.
       - name: Videollamada real con VDO.Ninja
         if: always()
