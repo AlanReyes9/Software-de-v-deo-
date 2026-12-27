@@ -119,7 +119,7 @@ try {
     const msg = page.locator('.msg', { hasText: 'Twitch' }); assert.match(await msg.textContent(), /Leo.*<b>desde<\/b>/);
     await ev(() => cabinaEngine.cut(cabinaEngine.sources[0].id));
     await msg.locator('.toair').click();
-    await until('comentario en capa', () => ev(() => { const s = cabinaEngine.sources.find((x) => x.type === 'rotulo'); return cabinaEngine.layers[3].on && cabinaEngine.layers[3].id === s.id && s.doc.els.find((e) => e.role === 'mensaje').value === 'Hola <b>desde</b> Twitch' && s.doc.els.find((e) => e.role === 'nombre').value === 'Leo'; }));
+    await until('comentario en capa', () => ev(() => { const s = cabinaEngine.sources.find((x) => x.type === 'rotulo' && /^comentario/.test(x.doc.template)); return s && cabinaEngine.layers[3].on && cabinaEngine.layers[3].id === s.id && s.doc.els.find((e) => e.role === 'mensaje').value === 'Hola <b>desde</b> Twitch' && s.doc.els.find((e) => e.role === 'nombre').value === 'Leo'; }));
     await sleep(900); await page.screenshot({ path: path.join(shots, 'comentarios.png') });
     await page.click('#chat-off'); await until('sin comentario', () => ev(() => !cabinaEngine.layers[3].on)); ok('comentarios de dos plataformas a la vez, y uno en pantalla');
 
