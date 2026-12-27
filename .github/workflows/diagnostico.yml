@@ -1,0 +1,17 @@
+name: Diagnostico
+on: workflow_dispatch
+jobs:
+  arranque:
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    name: arranque ${{ matrix.n }}
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx electron-builder --win dir --publish never
+      - run: node .github/arranque.mjs
+      - run: node test/e2e/camara.mjs
+        env: { CAMARA_REAL: '1', CABINA_APP: '${{ github.workspace }}/dist/win-unpacked/Cabina Studio.exe' }
