@@ -35,7 +35,11 @@ jobs:
           pkill OBS || true; sleep 1
           CFFIXED_USER_HOME=$PWD/casa /Applications/OBS.app/Contents/MacOS/OBS --multi --disable-updater --disable-missing-files-check --minimize-to-tray > obs2.log 2>&1 &
           sleep 14; grep -i "extension" obs2.log; systemextensionsctl list | tail -1; sudo launchctl print system | grep -i "obsproject" ; ps ax | grep -i "camera-extension\|registerassist\|cameracapt" | grep -v grep
-          sudo log show --last 1m --style compact --predicate 'process == "sysextd" OR eventMessage CONTAINS "mac-camera-extension"' | tail -25 | cut -c1-260
+          sudo launchctl print system/2MMRE5MTB8.com.obsproject.obs-studio | head -40
+          sudo pkill -9 -f registerassistantservice; sudo pkill -9 cameracaptured; sleep 4
+          system_profiler SPCameraDataType; ps ax | grep -i "camera-extension\|registerassist" | grep -v grep
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service like '%Camera%'"
+          sudo log show --last 1m --style compact --predicate 'process == "registerassistantservice" OR subsystem CONTAINS "cmio"' | tail -30 | cut -c1-300
           pkill OBS || true
           for t in "1280 720" "720 1280"; do echo "== $t"; sudo -E env "PATH=$PATH" node .github/vcam-diag.mjs $t & sleep 4
           perl -e 'alarm 38; exec @ARGV' node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .github/vcam-ver.cjs; wait; done

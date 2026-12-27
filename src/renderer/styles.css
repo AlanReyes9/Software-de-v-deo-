@@ -7,7 +7,7 @@
    El color solo significa señal: ámbar en previa, verde en programa y rojo cuando algo sale del equipo.
    Barlow queda para los rótulos al aire; la interfaz usa Archivo, que se estrecha donde falta sitio. */
 :root{color-scheme:dark;--bg:#1b1d21;--panel:#24272c;--well:#141619;--key:#32363d;--key-hi:#3e434c;--line:#101215;--edge:#474d57;--txt:#f0f2f5;--dim:#a6adb8;--lit:#eceff4;--ink:#16181b;--pvw:#ffb224;--pgm:#3ddc84;--red:#ff4d4f;--act:#7db0ff;--r:7px}
-*{box-sizing:border-box}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#4b515c transparent}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{display:flex;flex-direction:column;background:var(--bg);color:var(--txt);font:500 13px/1.3 Archivo,"Segoe UI",system-ui,sans-serif;font-stretch:96%;user-select:none;overflow:hidden}

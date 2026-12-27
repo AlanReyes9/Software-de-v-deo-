@@ -226,7 +226,7 @@ setInterval(() => {
   $('l-rec').hidden = !on('record'); $('l-live').hidden = !on('stream');
   clk.rec.textContent = on('record') ? span(Date.now() - since.record) : '00:00';
   clk.live.textContent = on('stream') ? span(Date.now() - since.stream) : '00:00';
-  clk.now.textContent = new Date().toLocaleTimeString('es', { hour12: false });
+  clk.now.textContent = new Date().toLocaleTimeString('es', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }, 50);
 
 let lastFrames = 0; let lastStat = performance.now();
