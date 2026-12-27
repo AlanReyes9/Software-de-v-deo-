@@ -16,9 +16,15 @@ const until = async (what, fn, ms = 20000) => { const t = Date.now(); while (Dat
 const ok = (m) => console.log(`✔ ${m}`);
 const env = { ...process.env, CABINA_USER_DATA: f('datos'), XDG_VIDEOS_DIR: dir, ...(real ? {} : { CABINA_VCAM_PRUEBA: f('cam') }) };
 const args = [...(packed ? [] : [root]), '--use-fake-ui-for-media-stream', ...(real ? [] : ['--use-fake-device-for-media-stream']), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
-const app = await _electron.launch({ executablePath: packed || require('electron'), args, env });
-const page = await app.firstWindow(); page.setDefaultTimeout(process.env.CABINA_LENTO ? 25000 : 6000);
-const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+let app; let page; const errors = [];
+async function open() {
+  app = await _electron.launch({ executablePath: packed || require('electron'), args, env });
+  page = await app.firstWindow(); page.setDefaultTimeout(process.env.CABINA_LENTO ? 25000 : 6000);
+  page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.waitForFunction(() => window.cabinaEngine?.frames > 5);
+}
+const close = () => Promise.race([app.close().catch(() => {}), sleep(8000)]);
+await open();
 const ev = (fn, a) => page.evaluate(fn, a);
 const near = (c, w) => c.every((v, i) => Math.abs(v - w[i]) < 45);
 // Color [r,g,b] en una posición relativa de lo que recibe la otra aplicación.
@@ -39,14 +45,16 @@ async function seen(w, h, points) {
   return r.p;
 }
 try {
-  await page.waitForFunction(() => window.cabinaEngine?.frames > 5);
-  await ev(async () => { const e = window.cabinaEngine; const a = await e.add({ type: 'color', name: 'Rojo' }); a.color = '#ff0000'; a.fill = '#ff0000'; e.cut(a.id); const b = await e.add({ type: 'color', name: 'PiP' }); b.color = '#0000ff'; Object.assign(b.pip, { size: 30, x: 100, y: 100, border: 0, shadow: false, shape: 'rect' }); e.togglePip(b.id); });
-  await page.click('#f-cam'); await page.waitForSelector('#cam-go:not(:disabled)');
-  if (real && /Instalar/.test(await page.textContent('#cam-go'))) {
+  if (real) await page.click('#f-cam').then(() => page.waitForSelector('#cam-go:not(:disabled)'));
+  if (real) {
+    assert.match(await page.textContent('#cam-go'), /Instalar/);
     await page.click('#cam-go'); await until('instalación', async () => /Encender/.test(await page.textContent('#cam-go')) || (await page.locator('.toast.err').count()) > 0, 240000);
     if (await page.locator('.toast.err').count()) throw new Error(await page.locator('.toast.err').first().textContent());
     ok('cámara virtual instalada en el sistema desde el programa');
+    await close(); await open(); // una aplicación ya abierta no ve la cámara recién instalada hasta reiniciarse
   }
+  await ev(async () => { const e = window.cabinaEngine; const a = await e.add({ type: 'color', name: 'Rojo' }); a.color = '#ff0000'; a.fill = '#ff0000'; e.cut(a.id); const b = await e.add({ type: 'color', name: 'PiP' }); b.color = '#0000ff'; Object.assign(b.pip, { size: 30, x: 100, y: 100, border: 0, shadow: false, shape: 'rect' }); e.togglePip(b.id); });
+  await page.click('#f-cam'); await page.waitForSelector('#cam-go:not(:disabled)');
   await sleep(300); await page.screenshot({ path: path.join(shots, 'camara.png') });
   await page.click('#cam-go'); await until('encendida', () => page.$eval('#f-cam', (b) => b.classList.contains('on')));
   let [a, b] = await seen(1280, 720, [[0.2, 0.2], [0.85, 0.85]]); assert.ok(near(a, [255, 0, 0]) && near(b, [0, 0, 255]), `horizontal ${a} ${b}`);
@@ -68,5 +76,5 @@ try {
   await page.click('#s-menu'); await sleep(200); await page.screenshot({ path: path.join(shots, 'menu.png') }); await page.keyboard.press('Escape');
   await page.click('#f-add'); await sleep(200); await page.screenshot({ path: path.join(shots, 'anadir.png') }); await page.keyboard.press('Escape');
   assert.deepEqual(errors.filter((e) => !/403/.test(e)), []); ok('sin errores en la interfaz');
-} catch (e) { await page.screenshot({ path: path.join(shots, 'camara-fallo.png') }).catch(() => {}); console.log('Errores de la interfaz:', errors); throw e; } finally { await Promise.race([app.close().catch(() => {}), sleep(8000)]); }
+} catch (e) { await page.screenshot({ path: path.join(shots, 'camara-fallo.png') }).catch(() => {}); console.log('Errores de la interfaz:', errors); throw e; } finally { await close(); }
 process.exit(0);

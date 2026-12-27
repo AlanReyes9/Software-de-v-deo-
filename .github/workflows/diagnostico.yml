@@ -1,0 +1,28 @@
+name: Diagnostico
+on: workflow_dispatch
+jobs:
+  sync:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [windows-latest, macos-15-intel]
+        ver: [fcf4218, actual]
+        n: [1, 2]
+    name: ${{ matrix.sistema }} ${{ matrix.ver }} ${{ matrix.n }}
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 14
+    env:
+      CRUDO: '1'
+      CABINA_LENTO: ${{ startsWith(matrix.sistema, 'macos') && '1' || '' }}
+      SHOTS: ${{ github.workspace }}/capturas
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+      - run: cp test/e2e/run.mjs ../run.mjs; if [ "${{ matrix.ver }}" != actual ]; then git checkout -q ${{ matrix.ver }}; fi; sed 's/^  ok(.grabación MP4.*/&\n  process.exit(0);/' ../run.mjs > test/e2e/run.mjs; sed -i.b "s/'#s-new'/'#s-new'/" test/e2e/run.mjs
+      - run: npm ci && node node_modules/electron/install.js && mkdir -p capturas
+      - run: for i in 1 2 3; do node test/e2e/run.mjs 2>&1 | grep "crudo\|desfase\|MP4\|Error" || true; done

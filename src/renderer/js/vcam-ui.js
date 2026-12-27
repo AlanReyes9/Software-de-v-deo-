@@ -26,7 +26,7 @@ export function cameraDialog(engine, cam, save, onClose) {
     if (!st) return;
     if (cam.on) {
       main.textContent = 'Apagar cámara'; main.onclick = () => { cam.stop(); draw(); };
-      info.replaceChildren(note('Encendida. En la otra aplicación elige la cámara ', h('b', {}, 'OBS Virtual Camera'), '. Si cambias de forma y se ve deformada, vuelve a elegir la cámara allí.'));
+      info.replaceChildren(note('Encendida. En la otra aplicación elige la cámara ', h('b', {}, 'OBS Virtual Camera'), '. Si no aparece, cierra y abre esa aplicación. Si cambias de forma y se ve deformada, vuelve a elegir la cámara.'));
     } else if (st.state === 'lista') {
       main.textContent = 'Encender cámara'; main.onclick = guard(() => cam.start());
       info.replaceChildren(note('La cámara lleva solo la imagen del programa. El sonido se elige aparte en la otra aplicación.'));
