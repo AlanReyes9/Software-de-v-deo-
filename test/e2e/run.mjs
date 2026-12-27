@@ -91,9 +91,8 @@ try {
   assert.ok(dur && dur[1] > 7.5, `duración ${dur?.[1]}`);
   assert.match(info, /h264.*1280x720/); assert.match(info, /aac.*48000/);
   const flash = [...info.matchAll(/black_end:([\d.]+)/g)].map((m) => +m[1]);
-  const beep = [...info.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  const beep = [...info.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]).filter((x) => x < dur[1] - 0.1); // al acabar el archivo ffmpeg también da por terminado el silencio
   const off = beep.map((b) => flash.map((x) => x - b).sort((p, q) => Math.abs(p) - Math.abs(q))[0]).filter((x) => Math.abs(x) < 0.5);
-  if (process.env.CRUDO) console.log('  crudo', JSON.stringify({ flash, beep }), [...info.matchAll(/time=(\S+)/g)].at(-1)?.[1]);
   console.log('  desfase vídeo-audio (ms):', off.map((x) => Math.round(x * 1000)).join(' '), '· duración', dur[1]);
   assert.ok(off.length >= 5 && (slow ? Math.abs(off.toSorted((p, q) => p - q)[off.length >> 1]) < 0.12 : off.slice(1).every((x) => Math.abs(x) < 0.12)), 'audio y vídeo desincronizados');
   ok('grabación MP4 válida y sincronizada, también minimizada');
