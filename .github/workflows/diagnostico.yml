@@ -1,0 +1,13 @@
+name: Diagnóstico
+on: workflow_dispatch
+jobs:
+  chat:
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, windows-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: node test/chat-real.mjs youtube:@LofiGirl youtube:@aljazeeraenglish twitch:eslcs twitch:gaules twitch:ibai kick:xqc kick:trainwreckstv tiktok:tv_asahi_news tiktok:tiktoklive
