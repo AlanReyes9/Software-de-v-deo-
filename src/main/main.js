@@ -125,7 +125,7 @@ function saveSettings(input) {
     }
   };
   if (Array.isArray(input.destinations)) {
-    next.destinations = input.destinations.map((d) => withSecret({ id: String(d.id), name: String(d.name || 'Destino').slice(0, 60), server: String(d.server || '').trim(), format: d.format === 'V' ? 'V' : 'H', enabled: !!d.enabled }, d.key, old.destinations));
+    next.destinations = input.destinations.map((d) => withSecret({ id: String(d.id), platform: String(d.platform || '').replace(/[^a-z]/g, '').slice(0, 20), name: String(d.name || 'Destino').slice(0, 60), server: String(d.server || '').trim(), format: d.format === 'V' ? 'V' : 'H', enabled: !!d.enabled }, d.key, old.destinations));
   }
   writeAtomic(settingsFile(), JSON.stringify(next, null, 2));
   return publicSettings(next);
@@ -156,6 +156,7 @@ function allowSessionMedia(data) {
   for (const i of data?.inputs || []) {
     if (i.path) allowMedia(i.path);
     for (const it of i.items || []) allowMedia(it.path);
+    for (const e of i.doc?.els || []) if (e.src) allowMedia(e.src);
   }
   return data;
 }
@@ -204,7 +205,7 @@ const destFor = (d) => {
 };
 // Páginas oficiales donde cada plataforma da la clave de emisión.
 const HELP = {
-  youtube: 'https://studio.youtube.com/channel/UC/livestreaming', facebook: 'https://www.facebook.com/live/producer', twitch: 'https://dashboard.twitch.tv/settings/stream', kick: 'https://dashboard.kick.com/channel/stream',
+  youtube: 'https://www.youtube.com/live_dashboard', facebook: 'https://www.facebook.com/live/producer', twitch: 'https://dashboard.twitch.tv/settings/stream', kick: 'https://dashboard.kick.com/channel/stream',
   tiktok: 'https://www.tiktok.com/live/producer', instagram: 'https://www.instagram.com', x: 'https://studio.x.com', linkedin: 'https://www.linkedin.com/video/golive/'
 };
 
@@ -263,7 +264,7 @@ function registerIpc() {
       const file = path.join(s.folder, `${safeFileName(opts?.name || 'Programa')}_${vertical ? 'vertical_' : ''}${stamp()}.mp4`);
       outputs.start(kind, { mode: 'file', ...base, videoKbps: s.recordKbps, file });
     } else {
-      const destinations = s.destinations.filter((d) => d.enabled && (d.format === 'V') === vertical).map(destFor);
+      const destinations = s.destinations.filter((d) => (opts?.only ? opts.only === d.id : d.enabled) && (d.format === 'V') === vertical).map(destFor);
       if (!destinations.length) throw new Error('No hay ningún destino activado. Añádelo en Multistream.');
       outputs.start(kind, { mode: 'stream', ...base, videoKbps: s.streamKbps, destinations });
     }

@@ -1,6 +1,12 @@
-import { $, h, toast, openDialog, select, cleanError } from './dom.js';
+import { $, h, toast, openDialog, cleanError } from './dom.js';
 import { Engine, LAYERS } from './engine.js';
 import { TRANSITIONS } from './transitions.js';
+import { boxesFor } from './division.js';
+import { TIMED, fields } from './titulos.js';
+import { titleDialog } from './titulos-ui.js';
+import { transitionsDialog } from './transiciones-ui.js';
+import { MultiPanel } from './multi-ui.js';
+import { ChatPanel } from './chat-ui.js';
 import { DB_MIN, DB_MAX } from './audio.js';
 import { clock } from './sources.js';
 import { Capture, hardwareH264 } from './capture.js';
@@ -25,25 +31,21 @@ const on = (kind) => !!(caps[kind] || caps[`${kind}V`]);
 const since = { record: 0, stream: 0 };
 
 /* ---------- Centro: transiciones ---------- */
-const auto = h('button', { class: 'auto', onclick: () => engine.go() }, 'Auto');
-const ftb = h('button', { class: 'ftb', onclick: () => engine.toggleBlack(), title: 'Fundido a negro' }, 'A negro');
+const ftb = h('button', { class: 'ftb', onclick: () => engine.toggleBlack(), title: 'Fundir el programa a negro (N)' }, 'A negro');
 const tbar = h('input', { type: 'range', id: 'tbar', min: 0, max: 1000, value: 0, 'aria-label': 'Palanca de transición', oninput: () => { engine.tbar(tbar.value / 1000); if (tbar.value >= 1000) tbar.value = 0; } });
-const styleSel = select(Object.entries(TRANSITIONS), 'mezclar', (v) => { engine.style = v; engine.changed(); });
-const durSel = select([[300, '0,3 s'], [500, '0,5 s'], [700, '0,7 s'], [1000, '1 s'], [1500, '1,5 s'], [2000, '2 s']], 700, (v) => { engine.duration = Number(v); });
-styleSel.title = 'Transición de AUTO y de la palanca';
+const secs = (ms) => `${String(Math.round(ms / 100) / 10).replace('.', ',')} s`;
+const keyBtns = engine.keys.map((_, i) => { const n = h('span'); const t = h('small'); const b = h('button', { class: 'trk', 'data-key': i, onclick: () => { const k = engine.keys[i]; engine.go(k.type, engine.pvwId, k.ms); }, oncontextmenu: (e) => { e.preventDefault(); transitionsDialog(engine); } }, n, t); b.sync = () => { const k = engine.keys[i]; n.textContent = TRANSITIONS[k.type]; t.textContent = secs(k.ms); b.title = `${TRANSITIONS[k.type]}, ${secs(k.ms)}${i ? '' : '. También es la transición de la palanca y de la tecla Intro'}`; }; return b; });
 const clk = { rec: h('b', {}, '00:00'), live: h('b', {}, '00:00'), now: h('b', {}) };
 $('center').append(
-  h('button', { class: 'cut', onclick: () => engine.cut() }, 'Corte'),
-  h('div', { class: 'deck' }, auto,
-    h('div', { class: 'keys' }, Object.entries(TRANSITIONS).map(([k, n]) => h('button', { 'data-tr': k, title: `${n} ahora`, onclick: () => engine.go(k) }, icon(k), n))),
-    h('label', {}, styleSel, durSel), ftb),
+  h('div', { class: 'deck' }, h('button', { class: 'cut', onclick: () => engine.cut(), title: 'Cambiar sin transición (Espacio)' }, 'Corte'), keyBtns,
+    h('button', { class: 'trcfg', onclick: () => transitionsDialog(engine), title: 'Elegir las transiciones, su duración y la cortinilla' }, icon('gear'), 'Transiciones'), ftb),
   h('div', { class: 'lever' }, tbar)
 );
 $('clocks').append(clk.now, h('span', { class: 'lamp', id: 'l-rec' }, 'Grabando', clk.rec), h('span', { class: 'lamp', id: 'l-live' }, 'En vivo', clk.live));
 
 const setLabel = (el, ic, text, sub) => el.replaceChildren(...[ic && icon(ic), sub ? h('span', { class: 'duo' }, h('b', {}, text), h('small', {}, sub)) : text].filter(Boolean));
-setLabel($('f-add'), 'plus', 'Añadir entrada'); $('s-menu').append(icon('down')); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Auto TV'); setLabel($('f-ptz'), 'ptz', 'PTZ'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
-for (const [id, ic, title, text] of [['b-out', 'screen', 'Abrir el programa en otra pantalla o proyector'], ['b-photo', 'photo', 'Guardar una foto del programa'], ['b-folder', 'folder', 'Abrir la carpeta de grabaciones'], ['b-help', 'keys', 'Atajos de teclado'], ['b-plugins', 'plugin', 'Plugins de OBS y vMix', 'Plugins'], ['b-settings', 'gear', 'Ajustes', 'Ajustes']]) {
+setLabel($('f-add'), 'plus', 'Añadir entrada'); $('s-menu').append(icon('down')); setLabel($('f-clip'), 'clip', 'Clip'); setLabel($('f-vert'), 'vertical', 'Vertical'); setLabel($('f-auto'), 'auto', 'Publicidad'); setLabel($('f-replay'), 'replay', 'Repetir jugada'); setLabel($('f-multi'), 'multi', 'Multistream'); $('f-chat').append(icon('chat'), 'Comentarios', h('i', { class: 'count', hidden: true })); setLabel($('f-ptz'), 'ptz', 'PTZ'); setLabel($('f-mixer'), 'mixer', 'Mezclador');
+for (const [id, ic, title, text] of [['b-out', 'screen', 'Abrir el programa en otra pantalla o proyector'], ['b-photo', 'photo', 'Guardar una foto del programa'], ['b-folder', 'folder', 'Abrir la carpeta de grabaciones'], ['b-help', 'keys', 'Atajos de teclado'], ['b-plugins', 'plugin', 'Plugins de OBS y vMix'], ['b-settings', 'gear', 'Ajustes']]) {
   $('tools').append(h('button', { id, title, 'aria-label': title }, icon(ic), text));
 }
 
@@ -85,11 +87,12 @@ const adArm = h('button', { onclick: () => {
 } }, 'Al acabar el tema');
 const adNow = h('button', { onclick: () => engine.ads.launch() }, 'Ahora');
 const adInfo = h('span', { class: 'count' });
-$('ads').append(h('b', {}, 'Publicidad'), adList, adCount, 'anuncios', h('div', { class: 'join' }, adArm, adNow), adInfo, h('label', { class: 'auto-only' }, 'cada', adEvery, 'temas'));
+const adAuto = h('button', { title: 'Repite la lista al aire e inserta la publicidad sola', onclick: () => { engine.ads.auto = !engine.ads.auto; engine.ads.played = 0; if (engine.ads.auto && !engine.ads.list) toast('Auto TV repetirá la lista al aire. Elige una lista de publicidad para insertar pausas.'); engine.changed(); } }, 'Auto TV');
+$('ads').append(adList, adCount, 'anuncios', h('div', { class: 'join' }, adArm, adNow), adAuto, h('label', { class: 'auto-only' }, 'cada', adEvery, 'temas'), adInfo);
 
 /* ---------- Entradas ---------- */
-const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['rotulo', 'Rótulos'], ['pantalla', 'Pantalla'], ['web', 'Plugins']];
-const TAB_OF = { motor: 'web', ndi: 'camara', imagen: 'lista', color: 'lista' };
+const TABS = [['todo', 'Todo'], ['camara', 'Cámaras'], ['llamada', 'Invitados'], ['mic', 'Micrófonos'], ['lista', 'Medios'], ['division', 'Divididas'], ['rotulo', 'Títulos'], ['web', 'Web y plugins']];
+const TAB_OF = { motor: 'web', ndi: 'camara', flujo: 'camara', pantalla: 'camara', imagen: 'lista', fotos: 'lista', color: 'lista', chat: 'rotulo' };
 $('tabs').append(...TABS.map(([k, n]) => h('button', { 'data-tab': k, onclick: () => { filter = k; render(); } }, n)));
 
 const tiles = new Map();
@@ -97,9 +100,12 @@ function makeTile(s) {
   const num = h('b'); const name = h('span');
   const cv = h('canvas', { width: 320, height: 180, onclick: () => engine.setPreview(s.id), title: 'Enviar a previa' });
   const btn = (label, onclick, cls, title) => h('button', { onclick, class: cls, title }, label);
-  const pvw = btn('Previa', () => engine.setPreview(s.id));
   const cut = btn('Corte', () => engine.cut(s.id), 'cutb', 'Sacar al aire directamente');
-  const act = s.type === 'lista' ? btn('', () => s.toggle()) : btn('Congelar', () => { s.toggleFreeze(); engine.changed(); });
+  const timed = s.type === 'rotulo';
+  const act = s.type === 'lista' ? btn('', () => s.toggle()) : timed ? btn('Reloj', () => { s.run(); engine.changed(); }, '', 'Poner en marcha o pausar el reloj') : btn('Congelar', () => { s.toggleFreeze(); engine.changed(); }, '', 'Detener la imagen');
+  const rows = timed ? h('div', { class: 'row rows' }, btn(icon('left'), () => { s.useRow(s.row - 1); }, '', 'Texto anterior de la lista'), h('span'), btn(icon('right'), () => { s.useRow(s.row + 1); }, '', 'Texto siguiente de la lista')) : null;
+  // Cada recuadro de una pantalla dividida se amplía al programa entero con un toque.
+  const chips = s.type === 'division' ? h('div', { class: 'row chips' }) : null;
   const layers = Array.from({ length: LAYERS }, (_, i) => btn(String(i + 1), () => engine.toggleLayer(i, s.id), '', `Capa ${i + 1} sobre el programa`));
   const pip = btn('PiP', () => engine.togglePip(s.id), 'pipb', 'Poner o quitar como recuadro dentro del programa');
   const pipCfg = btn(icon('gear'), () => pipDialog(engine, s), 'pipc', 'Configurar el recuadro PiP');
@@ -107,17 +113,25 @@ function makeTile(s) {
   const snd = btn('Audio', () => { s.audio.mute = !s.audio.mute; engine.changed(); }, 'snd', 'Silenciar o activar');
   const root = h('article', { class: 'tile' },
     h('header', {}, num, name,
-      h('button', { onclick: () => engine.move(s.id, -1), 'aria-label': 'Mover antes', class: 'quiet' }, icon('left')), h('button', { onclick: () => engine.move(s.id, 1), 'aria-label': 'Mover después', class: 'quiet' }, icon('right')),
+      h('button', { onclick: () => engine.move(s.id, -1), 'aria-label': 'Mover antes', title: 'Mover antes', class: 'quiet' }, icon('left')), h('button', { onclick: () => engine.move(s.id, 1), 'aria-label': 'Mover después', title: 'Mover después', class: 'quiet' }, icon('right')),
       h('button', { onclick: () => editDialog(engine, s), 'aria-label': 'Ajustar entrada', class: 'edit' }, icon('gear')),
       h('button', { onclick: () => removeInput(s), 'aria-label': 'Quitar entrada' }, icon('close'))),
     cv,
-    s.type === 'mic' ? null : h('div', { class: 'row' }, pvw, cut, act),
-    h('div', { class: 'row' }, s.type === 'mic' ? null : [h('div', { class: 'join lay' }, layers), h('div', { class: 'join' }, pip, pipCfg)], snd));
+    chips, rows,
+    h('div', { class: 'row' }, s.type === 'mic' ? null : [cut, act], snd),
+    s.type === 'mic' ? null : h('div', { class: 'row' }, h('div', { class: 'join lay' }, layers), h('div', { class: 'join' }, pip, pipCfg)));
   return { root, cv, ctx: cv.getContext('2d', { alpha: false }), sync(i) {
     num.textContent = i + 1; name.textContent = s.name; name.title = s.name;
     root.classList.toggle('is-pgm', engine.airId === s.id);
     root.classList.toggle('is-pvw', engine.pvwId === s.id && engine.airId !== s.id);
-    if (s.type === 'lista') { setLabel(act, s.playing ? 'pause' : 'play', s.playing ? 'Pausa' : 'Play'); act.classList.toggle('on', s.playing); } else act.classList.toggle('on', !!s.frozen);
+    if (s.type === 'lista') { setLabel(act, s.playing ? 'pause' : 'play', s.playing ? 'Pausa' : 'Play'); act.classList.toggle('on', s.playing); } else if (timed) {
+      act.hidden = !s.doc.els.some((e) => TIMED.includes(e.source)); act.classList.toggle('on', s.running);
+      rows.hidden = !s.rows.length; rows.children[1].textContent = `${s.row + 1 || '–'} de ${s.rows.length}`;
+    } else act.classList.toggle('on', !!s.frozen);
+    if (chips) {
+      const list = s.split.boxes.filter((b) => b.src && engine.get(b.src)); chips.hidden = !list.length;
+      chips.replaceChildren(...list.map((b) => { const c = engine.get(b.src); return h('button', { class: engine.airId === c.id ? 'on' : '', 'data-box': c.id, title: `Ampliar «${c.name}» a pantalla completa, o volver a la pantalla dividida`, onclick: () => engine.expand(s.id, c.id) }, c.name); }));
+    }
     layers.forEach((b, k) => b.classList.toggle('on', engine.layers[k].on && engine.layers[k].id === s.id));
     pip.classList.toggle('on', engine.hasPip(s.id));
     snd.hidden = !s.hasAudio; snd.classList.toggle('off', s.audio.mute); setLabel(snd, s.audio.mute ? 'mute' : 'sound', ''); snd.setAttribute('aria-label', s.audio.mute ? 'Activar audio' : 'Silenciar');
@@ -151,9 +165,9 @@ function makeStrip(name, st, meter, isMaster) {
   }
   const ctx = cv.getContext('2d');
   const grad = ctx.createLinearGradient(0, 160, 0, 0);
-  [[0, '#1f9d5b'], [0.68, '#3ddc84'], [0.8, '#ffb224'], [0.94, '#ff4d4f'], [1, '#ff4d4f']].forEach(([p, c]) => grad.addColorStop(p, c));
+  [[0, '#2f9e4f'], [0.7, '#2f9e4f'], [0.71, '#d9b02c'], [0.88, '#d9b02c'], [0.89, '#d13438'], [1, '#d13438']].forEach(([p, c]) => grad.addColorStop(p, c));
   return { root, sync, meter, draw(dt) {
-    ctx.fillStyle = '#0f1114'; ctx.fillRect(0, 0, 8, 160); ctx.fillRect(10, 0, 8, 160);
+    ctx.fillStyle = '#0b0c0e'; ctx.fillRect(0, 0, 8, 160); ctx.fillRect(10, 0, 8, 160);
     ctx.fillStyle = grad;
     meter.read(dt).forEach((v, i) => { const y = 160 * Math.min(1, (v - DB_MIN) / -DB_MIN); ctx.fillRect(i * 10, 160 - y, 8, y); });
   } };
@@ -166,7 +180,7 @@ function arrange(root, wanted) {
   wanted.forEach((el, i) => { if (root.children[i] !== el) root.insertBefore(el, root.children[i] || null); });
   while (root.children.length > wanted.length) root.lastChild.remove();
 }
-const emptyMsg = h('div', { class: 'empty' }, h('h2', {}, 'Empieza añadiendo una entrada'), h('p', {}, 'Cámaras, micrófonos, vídeos, pantalla, imágenes o rótulos.'), h('button', { class: 'accent', onclick: () => addDialog(engine) }, '+ Añadir entrada'));
+const emptyMsg = h('div', { class: 'empty' }, h('p', {}, 'No hay entradas. Añade una cámara, un vídeo, la pantalla o un título.'), h('button', { onclick: () => addDialog(engine) }, icon('plus'), 'Añadir entrada'));
 
 const ptzPanel = new PtzPanel($('ptz'), engine, (s) => editDialog(engine, s));
 $('f-ptz').onclick = () => { ptzPanel.toggle(); $('f-ptz').classList.toggle('on', !$('ptz').hidden); };
@@ -194,8 +208,7 @@ function render() {
   $('pvw-name').textContent = label(engine.pvwId); $('pgm-name').textContent = label(engine.airId);
   document.querySelectorAll('.fmt').forEach((e) => { e.textContent = `${engine.h}p${engine.fps}`; });
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === filter));
-  document.querySelectorAll('[data-tr]').forEach((b) => b.classList.toggle('sel', b.dataset.tr === engine.style));
-  styleSel.value = engine.style; durSel.value = engine.duration;
+  keyBtns.forEach((b) => b.sync());
   ftb.classList.toggle('on', engine.black.on);
   ptzPanel.sync(); engine.ndi.tally();
   const { ads } = engine;
@@ -205,7 +218,7 @@ function render() {
   if (document.activeElement !== adEvery) adEvery.value = ads.every;
   adArm.classList.toggle('armed', ads.armed);
   adNow.disabled = !!ads.run;
-  $('f-auto').classList.toggle('on', ads.auto); $('ads').classList.toggle('is-auto', ads.auto);
+  $('f-auto').classList.toggle('on', ads.auto || ads.armed || !$('ads').hidden); adAuto.classList.toggle('on', ads.auto); $('ads').classList.toggle('is-auto', ads.auto);
   sendState();
 }
 
@@ -241,6 +254,7 @@ setInterval(async () => {
 
 /* ---------- Grabar, emitir y repetición ---------- */
 const btnOf = { record: $('f-rec'), stream: $('f-live') };
+let multi = null; const states = () => [...(destState.stream || []), ...(destState.streamV || [])];
 const textOf = { record: ['Grabar', 'Detener grabación'], stream: ['Emitir en vivo', 'Detener emisión'] };
 const destState = {};
 const SHAPE = { H: 'Horizontal', V: 'Vertical', HV: 'Horizontal y vertical' };
@@ -252,8 +266,15 @@ function labelOutput(kind) {
 function showOutput(kind) {
   btnOf[kind].classList.toggle('on', on(kind));
   labelOutput(kind);
-  if (kind === 'stream' && !on('stream')) $('dests').replaceChildren();
+  if (kind === 'stream') showDests();
   syncVertical(); sendState();
+}
+
+// Resumen junto al botón; el detalle está en el panel Multistream.
+function showDests() {
+  const l = on('stream') ? states() : []; const ok = l.filter((d) => d.state === 'en vivo'); const bad = l.find((d) => d.state === 'reconectando');
+  $('dests').replaceChildren(...(l.length ? [h('button', { class: `dest ${ok.length === l.length ? 'ok' : bad ? 'bad' : ''}`, title: bad ? `${bad.name}: ${bad.error || bad.state}` : 'Ver destinos', onclick: () => dock('multi', true) }, ok.length ? `${ok.length} de ${l.length} en vivo` : bad ? `${bad.name} no conecta, reintentando` : 'Conectando…')] : []));
+  multi?.sync();
 }
 
 // El cuadro vertical solo se compone cuando alguien lo ve o lo usa.
@@ -293,9 +314,9 @@ async function directMode(kind) {
   const v = kind.endsWith('V');
   return hardwareH264(v ? engine.vertical.width : engine.w, v ? engine.vertical.height : engine.h, engine.fps);
 }
-async function startOne(kind) {
+async function startOne(kind, only = '') {
   const direct = await directMode(kind);
-  const r = desk ? await desk.startOutput(kind, { name: $('s-name').value, direct }) : null;
+  const r = desk ? await desk.startOutput(kind, { name: $('s-name').value, direct, only }) : null;
   try {
     caps[kind] = new Capture(kind.endsWith('V') ? engine.vstream : engine.stream, kind, kind.startsWith('stream') ? settings.streamKbps : settings.recordKbps, (m) => { toast(m, true); if (kind === 'buffer') stopOne(kind); else stopOutput(kind.replace('V', '')).then(() => showOutput(kind.replace('V', ''))); }, direct);
   } catch (e) { if (desk) await desk.stopOutput(kind); throw e; }
@@ -312,6 +333,7 @@ async function stopOne(kind) {
 
 async function startOutput(kind) {
   if (kind === 'stream' && !desk) { toast('La emisión en vivo solo funciona en la aplicación de escritorio.', true); return; }
+  if (kind === 'stream') { await multi.flush(); if (!settings.destinations.some((d) => d.enabled)) { dock('multi', true); throw new Error('Añade un destino en el panel Multistream y actívalo'); } }
   const kinds = kindsFor(kind);
   if (kinds.some((k) => k.endsWith('V'))) { engine.verticalOn = true; engine.vLocked = true; }
   let r;
@@ -331,9 +353,24 @@ async function toggleOutput(kind) {
   btnOf[kind].disabled = false;
   showOutput(kind);
 }
+// Arranca o para un solo destino, con los demás en marcha o no.
+async function oneDest(id, start) {
+  if (!desk) throw new Error('La emisión en vivo solo funciona en la aplicación de escritorio.');
+  const kind = settings.destinations.find((d) => d.id === id)?.format === 'V' ? 'streamV' : 'stream';
+  if (btnOf.stream.disabled) throw new Error('Espera a que termine la acción anterior');
+  btnOf.stream.disabled = true;
+  try {
+    if (!start) { if (!(await desk.setDest(id, false))) await stopOne(kind); } else if (caps[kind]) await desk.setDest(id, true);
+    else {
+      if (kind === 'streamV') { engine.verticalOn = true; engine.vLocked = true; }
+      const first = !on('stream'); await startOne(kind, id); if (first) since.stream = Date.now();
+    }
+  } finally { btnOf.stream.disabled = false; showOutput('stream'); }
+}
 $('v-edit').onclick = () => { editing = true; syncVertical(); verticalDialog(engine, () => { editing = false; syncVertical(); }); };
 $('f-rec').onclick = () => toggleOutput('record');
-$('f-live').onclick = () => (on('stream') ? confirmBox('¿Terminar la emisión?', 'Los espectadores dejarán de ver el programa.', 'Terminar', () => toggleOutput('stream')) : toggleOutput('stream'));
+const askLive = () => (on('stream') ? confirmBox('¿Terminar la emisión?', 'Los espectadores dejarán de ver el programa.', 'Terminar', () => toggleOutput('stream')) : toggleOutput('stream'));
+$('f-live').onclick = askLive;
 $('f-vert').onclick = () => { if (caps.recordV || caps.streamV || engine.ndi.out.includes('V') || vcam.vertical) { toast('La salida vertical está en uso'); return; } verticalView = !verticalView; syncVertical(); };
 
 async function syncBuffer(restart = false) {
@@ -352,6 +389,19 @@ async function makeClip(seconds = Number($('f-clip-s').value)) {
   } catch (e) { toast(cleanError(e), true); }
   $('f-clip').disabled = false;
 }
+// Repetición instantánea: guarda lo que acaba de pasar y lo deja en previa a cámara lenta.
+async function replay(seconds = Number($('f-clip-s').value)) {
+  if (!caps.buffer) throw new Error('La repetición está desactivada. Actívala en Ajustes, en «Repetición para clips».');
+  $('f-replay').disabled = true;
+  try {
+    const c = await desk.saveClip(Math.min(seconds, settings.clipBuffer), 'Repetición');
+    const s = engine.sources.find((x) => x.replay) || await engine.add({ type: 'lista', name: 'Repetición', items: [], replay: true, rate: 0.5, loop: false });
+    s.items = [{ name: c.name, path: c.path, url: `/media?f=${encodeURIComponent(c.path)}` }]; s.load(0);
+    if (engine.live.has(s.id)) s.play(); else engine.setPreview(s.id);
+    toast('Jugada lista en previa');
+  } finally { $('f-replay').disabled = false; }
+}
+$('f-replay').onclick = () => replay().catch((e) => toast(cleanError(e), true));
 $('f-clip').onclick = () => makeClip();
 $('f-clips').onclick = () => clipsDialog(engine).catch((e) => toast(cleanError(e), true));
 
@@ -365,7 +415,7 @@ desk?.onStatus((s) => {
   }
   if (base !== 'stream') return;
   destState[s.kind] = s.state === 'activo' ? s.destinations : [];
-  if (on('stream')) $('dests').replaceChildren(...[...(destState.stream || []), ...(destState.streamV || [])].map((d) => h('span', { class: `dest ${d.state === 'en vivo' ? 'ok' : 'bad'}`, title: d.error || '' }, `${d.name}: ${d.state}${d.state === 'en vivo' ? ` ${d.kbps} kbps` : d.error ? `, ${d.error}` : ''}`)));
+  showDests();
 });
 
 async function syncNdi() {
@@ -386,7 +436,7 @@ let lastState = '';
 function sendState() {
   if (!desk) return;
   const st = {
-    inputs: engine.sources.map((s) => ({ id: s.id, name: s.name, type: s.type, audio: s.hasAudio, db: s.audio.db, mute: s.audio.mute, solo: s.audio.solo, playing: !!s.playing, time: s.time || 0, duration: s.duration || 0, index: s.index || 0, text: s.text, sub: s.sub })),
+    inputs: engine.sources.map((s) => ({ id: s.id, name: s.name, type: s.type, audio: s.hasAudio, db: s.audio.db, mute: s.audio.mute, solo: s.audio.solo, playing: !!s.playing, time: s.time || 0, duration: s.duration || 0, index: s.index || 0, text: s.text, sub: s.sub, fields: s.type === 'rotulo' ? fields(s.doc).map((f) => [f.name, f.value]) : undefined })),
     pgm: engine.airId, pvw: engine.pvwId, layers: engine.layers.map((l) => (l.on ? l.id : null)), pips: engine.pips.filter((l) => l.on).map((l) => l.id),
     black: engine.black.on, style: engine.style, transitions: Object.keys(TRANSITIONS), duration: engine.duration, fps: engine.fps, width: engine.w, height: engine.h,
     recording: on('record'), streaming: on('stream'), recordSince: on('record') ? since.record : 0, streamSince: on('stream') ? since.stream : 0, buffer: !!caps.buffer,
@@ -406,7 +456,10 @@ const COMMANDS = {
   mute: (c) => { (c.master ? engine.mixer.master : engine.get(c.id).audio).mute = c.on; },
   volume: (c) => { (c.master ? engine.mixer.master : engine.get(c.id).audio).db = Math.max(DB_MIN, Math.min(DB_MAX, c.db)); },
   media: (c) => { const s = engine.get(c.id); if (s?.type === 'lista') ({ play: () => s.play(), pause: () => s.pause(), toggle: () => s.toggle(), restart: () => { s.seek(0); s.play(); }, next: () => s.go(1), prev: () => s.go(-1) })[c.action]?.(); },
-  text: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') s[c.field] = String(c.value).slice(0, 2000); },
+  text: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') s.set(String(c.field).replace(/\.Text$/i, ''), String(c.value).slice(0, 2000)); },
+  clock: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') { if (c.action === 'reset') { s.reset(); s.run(false); } else s.run(c.action === 'start' ? true : undefined); } },
+  row: (c) => { const s = engine.get(c.id); if (s?.type === 'rotulo') s.useRow(s.row + c.d); },
+  replay: (c) => replay(c.seconds).catch((e) => toast(cleanError(e), true)),
   record: (c) => { if (c.on === undefined || c.on !== on('record')) toggleOutput('record'); }, stream: (c) => { if (c.on === undefined || c.on !== on('stream')) toggleOutput('stream'); },
   clip: (c) => makeClip(c.seconds), photo: () => $('b-photo').click()
 };
@@ -451,7 +504,8 @@ $('b-photo').onclick = guard(async () => {
 $('b-folder').onclick = guard(() => desk?.showFile());
 $('b-out').onclick = () => { if (!window.open('/salida.html', 'salida', 'width=960,height=540')) toast('No se pudo abrir la ventana de salida', true); };
 $('b-settings').onclick = guard(() => settingsDialog(engine, settings, !!(on('record') || on('stream')), async (s) => {
-  if (desk) settings = await desk.saveSettings(s); else settings = s;
+  if (desk) settings = await desk.saveSettings({ ...s, destinations: settings.destinations }); else settings = s;
+  multi.draw();
   const video = settings.height !== engine.h || settings.fps !== engine.fps;
   if (video) { await stopOne('buffer'); engine.setup(settings.height, settings.fps); }
   await syncNdi();
@@ -461,16 +515,43 @@ $('b-settings').onclick = guard(() => settingsDialog(engine, settings, !!(on('re
   toast('Ajustes guardados');
 }));
 $('b-plugins').onclick = () => pluginsDialog(engine, settings, async (s) => {
-  settings = await desk.saveSettings(s);
+  settings = await desk.saveSettings({ ...s, destinations: settings.destinations }); multi.draw();
   toast('Plugins y control guardados');
 });
-$('b-help').onclick = () => openDialog('Atajos de teclado', h('div', { class: 'f' }, [['1 – 9', 'Poner la entrada en previa'], ['Espacio', 'Corte'], ['Intro', 'Transición automática'], ['F1 – F4', 'Quitar o poner la capa 1–4 con la entrada en previa'], ['N', 'Fundido a negro'], ['R', 'Iniciar o detener la grabación'], ['C', 'Guardar un clip de lo que acaba de pasar']].map(([k, d]) => h('div', { class: 'two' }, h('b', {}, k), h('span', {}, d)))));
+$('b-help').onclick = () => openDialog('Atajos de teclado', h('div', { class: 'f' }, [['1 – 9', 'Poner la entrada en previa'], ['Espacio', 'Corte'], ['Intro', 'Primera transición'], ['F1 – F4', 'Quitar o poner la capa 1–4 con la entrada en previa'], ['N', 'Fundido a negro'], ['R', 'Iniciar o detener la grabación'], ['C', 'Guardar un clip de lo que acaba de pasar'], ['J', 'Repetir la jugada a cámara lenta'], ['Doble clic', 'En el programa, ampliar un recuadro de la pantalla dividida']].map(([k, d]) => h('div', { class: 'two' }, h('b', {}, k), h('span', {}, d)))));
 
 /* ---------- Barra inferior ---------- */
 $('f-add').onclick = () => addDialog(engine);
-$('f-auto').onclick = () => { engine.ads.auto = !engine.ads.auto; engine.ads.played = 0; if (engine.ads.auto && !engine.ads.list) toast('Auto TV repetirá la lista al aire. Elige una lista de publicidad para insertar pausas.'); engine.changed(); };
+$('f-auto').onclick = () => { $('ads').hidden = !$('ads').hidden; engine.changed(); };
 $('f-mixer').onclick = () => { $('mixer').hidden = !$('mixer').hidden; $('f-mixer').classList.toggle('on', !$('mixer').hidden); };
 $('f-mixer').classList.add('on');
+
+/* ---------- Panel lateral ---------- */
+multi = new MultiPanel($('p-multi'), {
+  settings: () => settings, live: () => on('stream'), states: () => (on('stream') ? states() : []), one: oneDest, all: askLive,
+  save: async (destinations) => { if (!desk) return; const s = await desk.saveSettings({ ...settings, destinations }); for (const d of settings.destinations) { const n = s.destinations.find((x) => x.id === d.id); if (n) d.hasKey = n.hasKey; } labelOutput('stream'); }
+});
+const chat = new ChatPanel($('p-chat'), engine);
+chat.onStyle = (s) => titleDialog(engine, s, 'plantilla');
+const DOCK = { chat: 'Comentarios', multi: 'Multistream' };
+let docked = '';
+function dock(name, force) {
+  docked = docked === name && !force ? '' : name;
+  $('side').hidden = !docked; localStorage.panel = docked;
+  for (const k in DOCK) { $(`p-${k}`).hidden = k !== docked; $(`f-${k}`).classList.toggle('on', k === docked); $(`side-${k}`).classList.toggle('on', k === docked); }
+  if (docked === 'chat') { chat.unread = 0; chat.onCount(0); chat.bottom(); }
+}
+chat.onCount = (n) => { const c = $('f-chat').querySelector('.count'); if (docked === 'chat') chat.unread = n = 0; c.hidden = !n; c.textContent = n > 99 ? '99+' : n; };
+for (const k in DOCK) { $('side-tabs').append(h('button', { id: `side-${k}`, onclick: () => dock(k, true) }, DOCK[k])); $(`f-${k}`).onclick = () => dock(k); }
+$('side-tabs').append(h('span', { class: 'grow' }), h('button', { 'aria-label': 'Cerrar panel', onclick: () => dock(docked) }, icon('close')));
+if (DOCK[localStorage.panel]) dock(localStorage.panel);
+
+// Doble clic en un recuadro del programa: lo amplía. Otro doble clic vuelve a la pantalla dividida.
+$('pgm').addEventListener('dblclick', (e) => {
+  const b = $('pgm').getBoundingClientRect(); const x = ((e.clientX - b.left) / b.width) * 100; const y = ((e.clientY - b.top) / b.height) * 100;
+  const s = engine.get(engine.airId);
+  if (s?.split) { const hit = boxesFor(s.split, 16, 9).findLast((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h); if (hit) { engine.lastSplit = s.id; engine.expand(s.id, hit.src); } } else if (engine.get(engine.lastSplit)?.split.boxes.some((k) => k.src === s?.id)) engine.expand(engine.lastSplit);
+});
 
 document.addEventListener('keydown', (e) => {
   if ($('dlg').open || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -484,6 +565,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter' && !onButton) engine.go();
   else if (e.key.toLowerCase() === 'n') engine.toggleBlack();
   else if (e.key.toLowerCase() === 'r' && !btnOf.record.disabled) toggleOutput('record');
+  else if (e.key.toLowerCase() === 'j' && !$('f-replay').disabled) $('f-replay').click();
   else if (e.key.toLowerCase() === 'c' && !$('f-clip').disabled) makeClip();
   else return;
   e.preventDefault();
@@ -500,6 +582,7 @@ navigator.mediaDevices?.addEventListener('devicechange', () => {
 });
 
 if (desk) settings = await desk.getSettings();
+multi.draw();
 engine.setup(settings.height, settings.fps);
 vcam.set(settings.vcam?.format || 'H', !!settings.vcam?.box);
 if (localStorage.sink) engine.mixer.ctx.setSinkId?.(localStorage.sink).catch(() => { localStorage.removeItem('sink'); });

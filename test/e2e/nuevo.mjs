@@ -47,12 +47,9 @@ try {
   await page.click('#b-settings');
   await app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); }, dir);
   await page.click('text=Cambiar carpeta');
-  await page.click('#dst-add');
-  await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19351/live');
-  await page.fill('.dst input[type=password]', 'K');
-  await page.locator('.dst select').nth(1).selectOption('V');
   await page.getByLabel('Qué se graba').selectOption('HV');
   await page.click('#ok'); await until('ajustes', async () => !(await page.$eval('#dlg', (d) => d.open)));
+  await page.click('#f-multi'); await page.selectOption('#dst-add', 'otro'); await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19351/live'); await page.fill('.dst input[type=password]', 'K'); await page.getByLabel('Formato').selectOption('V'); await sleep(700); await page.click('#f-multi');
 
   await pick('franjas.mp4'); await add('lista');
   await until('vídeo', () => ev(() => cabinaEngine.sources[0]?.duration > 50));

@@ -1,9 +1,11 @@
-import { h, field, check, select, openDialog, toast, cleanError } from './dom.js';
+import { $, h, field, check, select, openDialog, setRail, toast, cleanError } from './dom.js';
 import { icon } from './icons.js';
 import { obsDialog } from './obs-ui.js';
 import { inviteLink } from './calls.js';
 import { PTZ_KINDS, PTZ_PORT } from './ptz-ui.js';
-import { TITLE_KINDS, VFITS } from './sources.js';
+import { VFITS } from './sources.js';
+import { splitDialog, splitPicker } from './division-ui.js';
+import { titleDialog, titlePicker } from './titulos-ui.js';
 import { hardwareH264 } from './capture.js';
 import { PIP_SHAPES, PIP_DEFAULT, drawPip, pipMove, pipRect } from './pip.js';
 
@@ -32,42 +34,80 @@ export async function pickFiles(kind, multi) {
 }
 
 const KINDS = [
-  ['camara', 'Cámara', 'Webcam, capturadora HDMI o cámara virtual'],
-  ['llamada', 'Invitado por videollamada', 'Entra con un enlace desde su móvil o computadora, sin instalar nada'],
-  ['ndi', 'Fuente NDI', 'Cámaras y equipos NDI de la red local'],
-  ['mic', 'Micrófono', 'Solo audio: micrófono, consola o línea'],
-  ['pantalla', 'Pantalla o ventana', 'Presentaciones, navegador, videollamada'],
-  ['lista', 'Vídeos y música', 'Uno o varios archivos en lista de reproducción'],
-  ['imagen', 'Imagen o logo', 'PNG con transparencia, JPG, WebP'],
-  ['rotulo', 'Rótulo', 'Nombres, versículos, cinta, reloj, cuenta atrás'],
-  ['web', 'Plugin web u overlay', 'Alertas, marcadores y gráficos de OBS o vMix por dirección web o archivo HTML'],
-  ['motor', 'Plugins de OBS', 'Instala y usa plugins nativos de OBS (.dll en Windows)'],
-  ['color', 'Color o barras', 'Fondo liso o carta de ajuste']
+  ['camara', 'Cámara', 'cam'], ['llamada', 'Videollamada', 'user'], ['ndi', 'NDI', 'network'], ['flujo', 'Señal de red', 'live'], ['mic', 'Audio', 'mic'], ['pantalla', 'Pantalla o ventana', 'screen'],
+  ['lista', 'Vídeo o lista', 'film'], ['repeticion', 'Repetición', 'replay'], ['imagen', 'Imagen', 'image'], ['fotos', 'Fotos', 'photos'], ['color', 'Color o barras', 'bars'],
+  ['division', 'Pantalla dividida', 'split'], ['rotulo', 'Título', 'title'], ['chat', 'Chat en pantalla', 'chat'], ['web', 'Navegador web', 'web'], ['motor', 'Plugins de OBS', 'plugin']
 ];
-
-const KIND_ICON = { camara: 'cam', llamada: 'user', ndi: 'network', mic: 'mic', pantalla: 'screen', lista: 'film', imagen: 'image', rotulo: 'title', web: 'web', motor: 'plugin', color: 'bars' };
 
 const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(cleanError(e), true); } };
 
-export function addDialog(engine) {
+export function addDialog(engine, first = 'camara') {
+  const list = h('nav', { class: 'rail', 'aria-label': 'Tipo de entrada' }, KINDS.map(([t, n, i]) => h('button', { 'data-type': t, onclick: () => pick(t) }, icon(i), n)));
+  const mark = (type) => { for (const b of list.children) { const on = b.dataset.type === type; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); } };
+  const close = () => { setRail(null); $('dlg').close(); };
+  const pane = (title, body, buttons = [h('button', { onclick: () => close() }, 'Cancelar')]) => openDialog(`Añadir entrada: ${title}`, body, buttons);
   const pick = run(async (type) => {
+    mark(type); setRail(list);
     if (type === 'lista') {
+      pane('vídeo o lista', filesHint('Elige uno o varios vídeos o canciones. Con varios archivos se crea una lista de reproducción.', type));
       const items = await pickFiles('media', true);
       if (items.length) { close(); await engine.add({ type, name: items.length === 1 ? items[0].name : 'Lista', items }); }
     } else if (type === 'imagen') {
+      pane('imagen', filesHint('Una imagen PNG, JPG o WebP. La transparencia se respeta, así que sirve para logos.', type));
       const [f] = await pickFiles('image', false);
       if (f) { close(); await engine.add({ type, ...f }); }
-    } else if (type === 'rotulo' || type === 'color') {
-      const s = await engine.add({ type, name: type === 'rotulo' ? 'Rótulo' : 'Color' });
+    } else if (type === 'fotos') {
+      pane('fotos', filesHint('Elige varias fotos y se irán pasando solas con un fundido.', type));
+      const items = await pickFiles('image', true);
+      if (items.length) { close(); await engine.add({ type, name: 'Fotos', items }); }
+    } else if (type === 'color') {
+      close(); editDialog(engine, await engine.add({ type, name: 'Color' }));
+    } else if (type === 'chat') {
+      close(); editDialog(engine, await engine.add({ type, name: 'Chat en pantalla' }));
+    } else if (type === 'repeticion') {
+      close();
+      const old = engine.sources.find((s) => s.replay);
+      if (old) { toast('Ya tienes una entrada de repetición'); return; }
+      const s = await engine.add({ type: 'lista', name: 'Repetición', items: [], replay: true, rate: 0.5, loop: false });
       editDialog(engine, s);
-    } else if (type === 'pantalla') screenDialog(engine);
+    } else if (type === 'division') pane('pantalla dividida', splitPicker(engine, close));
+    else if (type === 'rotulo') pane('título', titlePicker(engine, close));
+    else if (type === 'flujo') await flowDialog(engine);
+    else if (type === 'pantalla') await screenDialog(engine);
     else if (type === 'web') webDialog(engine);
-    else if (type === 'motor') await obsDialog(engine);
+    else if (type === 'motor') { setRail(null); await obsDialog(engine); }
     else if (type === 'ndi') await ndiDialog(engine);
-    else if (type === 'llamada') callDialog(engine, await engine.add({ type, name: `Invitado ${engine.sources.filter((s) => s.type === 'llamada').length + 1}` }));
+    else if (type === 'llamada') { close(); callDialog(engine, await engine.add({ type, name: `Invitado ${engine.sources.filter((s) => s.type === 'llamada').length + 1}` })); }
     else await liveDialog(engine, type);
   });
-  const close = openDialog('Añadir entrada', h('div', { class: 'types' }, KINDS.map(([t, n, d]) => h('button', { 'data-type': t, onclick: () => pick(t) }, icon(KIND_ICON[t]), h('span', {}, h('b', {}, n), h('small', {}, d))))), [h('button', { onclick: () => close() }, 'Cancelar')]);
+  const filesHint = (text, type) => [h('p', { class: 'note' }, text), h('button', { class: 'pickb', onclick: () => pick(type) }, icon('folder'), 'Elegir archivos…')];
+  return pick(first);
+}
+
+// Señal que llega por la red: se abre una dirección o se espera a que otro equipo la envíe.
+async function flowDialog(engine, s) {
+  const cfg = { address: s?.address || '', listen: s?.listen || '', port: s?.port || 1935 };
+  const ips = desk ? await desk.flowAddresses() : []; const box = h('div', { class: 'f gap' });
+  const draw = () => {
+    const url = () => { const ip = ips[0] || 'IP-de-este-equipo'; return cfg.listen === 'srt' ? `srt://${ip}:${cfg.port}` : `rtmp://${ip}:${cfg.port}/live`; };
+    const out = h('input', { readOnly: true, value: url(), onfocus: () => out.select() });
+    box.replaceChildren(...(cfg.listen ? [
+      field('Puerto', h('input', { type: 'number', min: 1024, max: 65535, value: cfg.port, oninput: (e) => { cfg.port = Number(e.target.value); out.value = url(); } })), field('Dirección que debes escribir en el otro equipo o en la aplicación del teléfono', out),
+      h('p', { class: 'note' }, `Los dos equipos deben estar en la misma red.${ips.length > 1 ? ` Este equipo también responde en ${ips.slice(1).join(', ')}.` : ''} Si el cortafuegos pregunta, permite la conexión.`)
+    ] : [field('Dirección', h('input', { id: 'flow-url', value: cfg.address, placeholder: 'rtsp://192.168.1.60/stream', oninput: (e) => { cfg.address = e.target.value.trim(); } })), h('p', { class: 'note' }, 'Admite RTMP, SRT, RTSP (cámaras IP), HLS (.m3u8), UDP y RTP.')]));
+  };
+  draw();
+  const name = h('input', { value: s?.name || 'Señal de red', maxLength: 60 });
+  const close = openDialog(s ? `Señal de «${s.name}»` : 'Añadir entrada: señal de red', [
+    field('Cómo llega', select([['', 'Abrir una dirección'], ['rtmp', 'Recibir por RTMP (teléfono, dron, otro programa)'], ['srt', 'Recibir por SRT']], cfg.listen, (v) => { cfg.listen = v; cfg.port = v === 'srt' ? 9000 : 1935; draw(); })), box, field('Nombre', name)
+  ], [h('button', { onclick: () => close() }, 'Cancelar'), h('button', { class: 'accent', id: 'ok', onclick: run(async () => {
+    if (!cfg.listen && !cfg.address) throw new Error('Escribe la dirección de la señal');
+    if (s) { Object.assign(s, cfg, { name: name.value || s.name }); await s.start(); engine.changed(); if (s.error) throw new Error(s.error); } else {
+      const n = await engine.add({ type: 'flujo', ...cfg, name: name.value || 'Señal de red' });
+      if (n.error) { const { error } = n; engine.remove(n.id); throw new Error(error); }
+    }
+    close();
+  }) }, s ? 'Aplicar' : 'Añadir')]);
 }
 
 const NDI_NOTE = 'NDI® es una marca registrada de Vizrt NDI AB. Más información en ndi.video';
@@ -165,7 +205,11 @@ async function liveDialog(engine, type) {
   const dev = await devices();
   const cam = type === 'camara';
   const cfg = { type, videoId: dev.video[0]?.[0] || '', audioId: cam ? '' : dev.audio[0]?.[0] || '' };
-  if (cam ? !dev.video.length : !dev.audio.length) { toast(cam ? 'No se detecta ninguna cámara' : 'No se detecta ningún micrófono', true); return; }
+  if (cam ? !dev.video.length : !dev.audio.length) {
+    const quit = openDialog(cam ? 'Añadir cámara' : 'Añadir micrófono', h('p', { class: 'note' }, cam ? 'No se detecta ninguna cámara. Conéctala y pulsa «Buscar otra vez». Si la usa otro programa, ciérralo.' : 'No se detecta ningún micrófono. Conéctalo y pulsa «Buscar otra vez».'),
+      [h('button', { onclick: () => quit() }, 'Cancelar'), h('button', { class: 'accent', onclick: () => liveDialog(engine, type) }, 'Buscar otra vez')]);
+    return;
+  }
   const label = (l, id) => l.find(([v]) => v === id)?.[1];
   const body = [
     cam && field('Cámara', select(dev.video, cfg.videoId, (v) => { cfg.videoId = v; })),
@@ -194,6 +238,8 @@ async function screenDialog(engine, source) {
 }
 
 export async function editDialog(engine, s) {
+  if (s.type === 'division') { splitDialog(engine, s); return; }
+  if (s.type === 'rotulo') { titleDialog(engine, s); return; }
   const touch = () => engine.changed();
   const set = (k, num) => (v) => { s[k] = num ? Number(v) : v; touch(); };
   const input = (k, props = {}) => h('input', { value: s[k], oninput: (e) => { s[k] = e.target.value; touch(); }, ...props });
@@ -224,14 +270,19 @@ export async function editDialog(engine, s) {
   if (s.type === 'pantalla') body.push(h('button', { onclick: run(() => screenDialog(engine, s)) }, 'Elegir otra pantalla o ventana'));
   if (s.type === 'imagen') body.push(h('button', { onclick: run(async () => { const [f] = await pickFiles('image', false); if (f) { s.path = f.path; s.url = f.url || `/media?f=${encodeURIComponent(f.path)}`; await s.start(); touch(); } }) }, 'Cambiar imagen'));
   if (s.type === 'color') body.push(check('Barras de color', s.bars, set('bars')), field('Color', input('color', { type: 'color' })));
-  if (s.type === 'rotulo') {
-    body.push(
-      field('Tipo', select(Object.entries(TITLE_KINDS), s.kind, set('kind'))),
-      field('Texto', h('textarea', { rows: 3, value: s.text, oninput: (e) => { s.text = e.target.value; } })),
-      field('Segunda línea, cita o etiqueta', input('sub')),
-      h('div', { class: 'two' }, field('Color', input('color', { type: 'color' })), field('Minutos de la cuenta atrás', input('minutes', { type: 'number', min: 1, max: 600 }))),
-      h('p', { class: 'note' }, 'Ponlo sobre el programa con los botones de capa 1–4 de su tarjeta.')
-    );
+  if (s.type === 'flujo') body.push(h('button', { onclick: run(() => flowDialog(engine, s)) }, 'Cambiar dirección o forma de recepción'));
+  if (s.type === 'chat') {
+    body.push(h('p', { class: 'note' }, 'Muestra los últimos comentarios sobre el programa. Ponlo en una capa con los botones 1 a 4 de su entrada. Conecta tus chats en el panel Comentarios.'),
+      h('div', { class: 'two' }, field('Qué comentarios', select([['todos', 'Todos'], ['destacados', 'Solo los que marques con la estrella']], s.only, set('only'))), field('Lado', select([['izq', 'Izquierda'], ['der', 'Derecha']], s.side, set('side')))),
+      h('div', { class: 'two' }, field('Cuántos a la vez', h('input', { type: 'number', min: 1, max: 12, value: s.max, oninput: (e) => { s.max = Math.min(12, Math.max(1, Number(e.target.value) || 5)); touch(); } })), field('Tamaño de letra', h('input', { type: 'range', min: 14, max: 60, value: s.size, oninput: (e) => { s.size = Number(e.target.value); }, onchange: touch }))),
+      h('div', { class: 'two' }, field('Color de los nombres', input('color', { type: 'color' })), field('Opacidad del fondo', h('input', { type: 'range', min: 0, max: 100, value: s.back, oninput: (e) => { s.back = Number(e.target.value); }, onchange: touch }))));
+  }
+  if (s.type === 'fotos') {
+    const list = h('div', { class: 'items' });
+    const draw = () => list.replaceChildren(...s.items.map((it, i) => h('div', {}, h('span', {}, `${i + 1}. ${it.name}`), h('button', { onclick: () => { s.items.splice(i, 1); s.index = 0; s.from = undefined; draw(); touch(); }, 'aria-label': 'Quitar' }, icon('trash')))));
+    draw();
+    body.push(list, h('button', { onclick: run(async () => { const l = await pickFiles('image', true); s.items.push(...l.map((x) => ({ ...x, url: x.url || `/media?f=${encodeURIComponent(x.path)}` }))); draw(); touch(); }) }, 'Añadir fotos'),
+      field('Segundos por foto', h('input', { type: 'number', min: 1, max: 600, value: s.seconds, oninput: (e) => { s.seconds = Math.min(600, Math.max(1, Number(e.target.value) || 5)); touch(); } })), check('Acercamiento lento', s.move, set('move')));
   }
   if (s.type === 'lista') {
     const list = h('div', { class: 'items' });
@@ -252,6 +303,7 @@ export async function editDialog(engine, s) {
       h('button', { disabled: i === s.items.length - 1, onclick: () => swap(i, i + 1), 'aria-label': 'Bajar' }, '↓'),
       h('button', { onclick: () => drop(i), 'aria-label': 'Quitar' }, '✕'))));
     draw();
+    if (s.replay) body.push(h('p', { class: 'note' }, 'Pulsa «Repetir jugada», abajo en la barra, y aquí se carga lo que acaba de pasar en el programa, listo para emitir a cámara lenta.'));
     body.push(list, h('button', { onclick: run(async () => {
       const files = await pickFiles('media', true);
       const was = s.items.length;
@@ -259,6 +311,7 @@ export async function editDialog(engine, s) {
       if (!was && files.length) s.load(0);
       draw(); touch();
     }) }, '+ Añadir archivos'),
+    field('Velocidad', select([['0.25', 'Cámara lenta, 25 %'], ['0.5', 'Cámara lenta, 50 %'], ['0.75', 'Cámara lenta, 75 %'], ['1', 'Normal'], ['1.5', 'Rápida, 150 %'], ['2', 'Doble']], String(s.rate), (v) => { s.setRate(Number(v)); touch(); })),
     check('Repetir la lista al terminar', s.loop, set('loop')),
     check('Reproducir al salir al aire y pausar al quitarla', s.autoplay, set('autoplay')));
   }
@@ -268,14 +321,14 @@ export async function editDialog(engine, s) {
       check('Enviar su sonido al mezclador', s.sound, (v) => { s.sound = v; s.start().then(touch); }),
       h('button', { onclick: () => desk?.webReload(s.id) }, 'Recargar página'));
   }
-  if (!['mic', 'rotulo', 'color'].includes(s.type)) {
+  if (!['mic', 'chat', 'color'].includes(s.type)) {
     const focus = h('input', { type: 'range', min: 0, max: 100, value: s.vFocus, oninput: (e) => { s.vFocus = Number(e.target.value); touch(); } });
     body.push(h('div', { class: 'two' }, field('En la salida vertical', select(Object.entries(VFITS), s.vFit, set('vFit'))), field('Encuadre vertical (izquierda a derecha)', focus)));
     body.push(h('div', { class: 'two' },
       field('Encuadre', select([['ajustar', 'Ajustar (se ve completo)'], ['llenar', 'Llenar (recorta bordes)'], ['estirar', 'Estirar']], s.fit, set('fit'))),
       field('Orientación', select([['', 'Normal'], ['1', 'Espejo']], s.mirror ? '1' : '', (v) => { s.mirror = !!v; }))));
   }
-  if (!['mic', 'rotulo'].includes(s.type)) {
+  if (!['mic', 'chat'].includes(s.type)) {
     body.push(h('div', { class: 'two' },
       field('Al usarla como capa', select([['completa', 'Pantalla completa'], ['sup-izq', 'Arriba a la izquierda'], ['sup-der', 'Arriba a la derecha'], ['inf-izq', 'Abajo a la izquierda'], ['inf-der', 'Abajo a la derecha']], s.layerPos, set('layerPos'))),
       field('Tamaño de la capa (%)', h('input', { type: 'number', min: 5, max: 90, value: s.layerSize, oninput: (e) => { s.layerSize = Math.max(5, Math.min(90, Number(e.target.value) || 30)); } }))));
@@ -355,19 +408,6 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
   const yes = (v) => (/^enabled/.test(v || '') ? 'sí' : 'no');
   const encodes = await hardwareH264(engine.w, engine.h, engine.fps).catch(() => false);
   const encs = desk ? await desk.encoders() : [{ id: 'libx264', label: 'Navegador' }];
-  const dst = h('div', { class: 'f' });
-  const formats = [['H', 'Horizontal 16:9'], ['V', 'Vertical']];
-  const servers = [['', 'Elegir servicio…'], ['rtmp://a.rtmp.youtube.com/live2', 'YouTube'], ['rtmps://live-api-s.facebook.com:443/rtmp', 'Facebook'], ['rtmp://live.twitch.tv/app', 'Twitch'], ['rtmps://live-upload.instagram.com:443/rtmp', 'Instagram']];
-  const draw = () => dst.replaceChildren(...s.destinations.map((d, i) => {
-    const url = h('input', { value: d.server, placeholder: 'rtmp://servidor/app', oninput: (e) => { d.server = e.target.value; } });
-    return h('div', { class: 'dst' },
-      h('div', { class: 'two' }, field('Nombre', h('input', { value: d.name, oninput: (e) => { d.name = e.target.value; } })),
-        field('Servicio', select(servers, servers.some(([v]) => v === d.server) ? d.server : '', (v) => { if (v) { d.server = v; d.name = servers.find((x) => x[0] === v)[1]; draw(); } }))),
-      h('div', { class: 'two' }, field('Servidor', url), field('Formato', select(formats, d.format || 'H', (v) => { d.format = v; }))),
-      field('Clave de emisión', h('input', { type: 'password', autocomplete: 'off', value: d.key || '', placeholder: d.hasKey ? 'Guardada (escribe para cambiarla)' : 'Pégala aquí', oninput: (e) => { d.key = e.target.value; } })),
-      h('div', { class: 'two' }, check('Emitir a este destino', d.enabled, (v) => { d.enabled = v; }), h('button', { onclick: () => { s.destinations.splice(i, 1); draw(); } }, 'Quitar destino')));
-  }));
-  draw();
   const folder = h('input', { value: s.folder || 'Descargas del navegador', readOnly: true });
   const body = [
     h('h3', {}, 'Vídeo'),
@@ -393,12 +433,7 @@ export async function settingsDialog(engine, settings, busy, onSaved) {
     h('div', { class: 'two' },
       field('Enviar el programa por la red', Object.assign(select([['', 'Desactivada'], ['H', 'Horizontal'], ['V', 'Vertical'], ['HV', 'Horizontal y vertical']], s.ndiOut || '', (v) => { s.ndiOut = v; }), { disabled: !desk, id: 'ndi-out' })),
       field('Nombre en la red', h('input', { value: s.ndiName || '', maxLength: 40, id: 'ndi-name', oninput: (e) => { s.ndiName = e.target.value; } }))),
-    h('p', { class: 'note' }, `Otros equipos de tu red podrán ver el programa con OBS, vMix o NDI Tools. ${NDI_NOTE}`),
-    h('h3', {}, 'Destinos en vivo'),
-    !desk && h('p', { class: 'note' }, 'La emisión en vivo solo funciona en la aplicación de escritorio.'),
-    desk && !s.canEncrypt && h('p', { class: 'note' }, 'Este equipo no puede cifrar claves: tendrás que escribirlas en cada sesión.'),
-    dst,
-    h('button', { id: 'dst-add', onclick: () => { s.destinations.push({ id: crypto.randomUUID(), name: 'Destino', server: '', key: '', format: 'H', enabled: true }); draw(); } }, '+ Añadir destino')
+    h('p', { class: 'note' }, `Otros equipos de tu red podrán ver el programa con OBS, vMix o NDI Tools. ${NDI_NOTE}`)
   ];
   // Cada título abre una sección; el índice de la izquierda lleva a ella.
   const nav = h('nav', { 'aria-label': 'Secciones' }); const pages = h('div'); let page;

@@ -102,9 +102,9 @@ try {
   // Modo directo: el vídeo que sale del codificador se copia sin volver a codificarlo.
   await page.click('#b-settings'); assert.match(await page.textContent('#gpu-info'), /En uso: .+Compone la imagen: (sí|no)/); console.log(' ', (await page.textContent('#gpu-info')).slice(0, 170));
   await app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); }, dir); await page.click('text=Cambiar carpeta');
-  await page.click('#dst-add'); await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19361/live'); await page.fill('.dst input[type=password]', 'K');
   await ev(() => { window.cabinaDirect = true; });
   await page.click('#ok'); await until('ajustes', async () => !(await page.$eval('#dlg', (d) => d.open)));
+  await page.click('#f-multi'); await page.selectOption('#dst-add', 'otro'); await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19361/live'); await page.fill('.dst input[type=password]', 'K'); await sleep(700); await page.click('#f-multi');
   rtmp = spawn(ffmpeg, ['-v', 'error', '-y', '-listen', '1', '-i', 'rtmp://127.0.0.1:19361/live/K', '-c', 'copy', f('directo.mkv')], { stdio: 'ignore' }); await sleep(400);
   await page.click('#f-rec'); await page.click('#f-live');
   await until('emisión', () => page.$eval('#dests', (e) => /en vivo/.test(e.textContent)), 30000); await sleep(6000);

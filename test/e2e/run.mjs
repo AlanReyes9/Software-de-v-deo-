@@ -46,11 +46,9 @@ try {
   await page.click('#b-settings');
   await app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); }, dir);
   await page.click('text=Cambiar carpeta');
-  await page.click('#dst-add');
-  await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19350/live');
-  await page.fill('.dst input[type=password]', 'CLAVE-SECRETA');
   await page.click('#ok');
   await until('ajustes', async () => !(await page.$eval('#dlg', (d) => d.open)));
+  await page.click('#f-multi'); await page.selectOption('#dst-add', 'otro'); await page.fill('.dst input[placeholder^=rtmp]', 'rtmp://127.0.0.1:19350/live'); await page.fill('.dst input[type=password]', 'CLAVE-SECRETA'); await sleep(700); await page.click('#f-multi');
   assert.ok(!fs.readFileSync(f('datos/ajustes.json'), 'utf8').includes('CLAVE-SECRETA'));
   ok('la clave de emisión no se guarda en texto plano');
 

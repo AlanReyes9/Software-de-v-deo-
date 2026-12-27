@@ -30,16 +30,20 @@ export function toast(msg, err = false) {
   setTimeout(() => t.remove(), err ? 9000 : 4500);
 }
 
+// Columna de elección que acompaña a varios diálogos seguidos (la lista de tipos de «Añadir entrada»).
+let rail = null;
+export const setRail = (node) => { rail = node; };
+
 export function openDialog(title, body, buttons = [], cls = '') {
   const d = $('dlg');
-  d.className = cls;
-  const close = () => d.close();
+  d.className = rail ? 'railed' : cls;
+  const close = () => { rail = null; d.close(); };
+  const parts = () => [h('div', { class: 'db-body' }, [body].flat().filter(Boolean)), h('div', { class: 'df' }, buttons.length ? buttons : h('button', { class: 'accent', onclick: close }, 'Listo'))];
   d.replaceChildren(
     h('div', { class: 'dh' }, h('h2', {}, title), h('button', { onclick: close, 'aria-label': 'Cerrar' }, icon('close'))),
-    h('div', { class: 'db-body' }, [body].flat().filter(Boolean)),
-    h('div', { class: 'df' }, buttons.length ? buttons : h('button', { class: 'accent', onclick: close }, 'Listo'))
+    ...(rail ? [h('div', { class: 'rail-in' }, rail, h('div', { class: 'pane' }, ...parts()))] : parts())
   );
-  d.onclose = () => { if (!d.open) d.replaceChildren(); };
+  d.onclose = () => { if (!d.open) { rail = null; d.replaceChildren(); } };
   if (!d.open) d.showModal();
   return close;
 }

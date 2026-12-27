@@ -1,5 +1,7 @@
 // Iconos de trazo propios, en cuadrícula de 24.
 const P = {
+  replay: 'M4.5 12a7.5 7.5 0 107.5-7.5H6M9 1.5l-3 3 3 3M10.5 9v6l4.5-3z', photos: 'M7 3h14v12H7zM3 8v13h14M10 12l3-3.5 2.5 2.5 1.5-1.5 2.5 2.5', split: 'M3 5h18v14H3zM12 5v14', chat: 'M4 5h16v11H11l-4.5 4v-4H4zM8 9.5h8M8 12.5h5',
+  star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z', send: 'M12 20V6M6 11.500l6-6 6 6', multi: 'M12 14v6M12 14L5 6M12 14l7-8M3 5h4M17 5h4', refresh: 'M20 12a8 8 0 11-2.500-5.800M20 3v4.500h-4.500', out: 'M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9',
   plus: 'M12 5v14M5 12h14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M10 14.5v5', close: 'M6 6l12 12M18 6L6 18',
   left: 'M14 6l-6 6 6 6', right: 'M10 6l6 6-6 6', play: 'M7 4.5v15l12-7.5z', pause: 'M8 5v14M16 5v14', prev: 'M18 5v14L8 12zM6 5v14', next: 'M6 5v14l10-7zM18 5v14',
   freeze: 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9', sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 010 6M18 6.5a8 8 0 010 11', mute: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',

@@ -21,6 +21,7 @@
   <div class="tools" id="tools"></div>
 </header>
 <main>
+  <div id="work">
   <section id="stage">
     <div class="monitor pvw">
       <div class="bar"><b>Previa</b><span id="pvw-name"></span><i class="fmt"></i></div>
@@ -39,16 +40,19 @@
     </div>
   </section>
   <section id="lower">
-    <div id="left"><div id="tabline"><button id="f-add" class="accent"></button><nav id="tabs"></nav><span class="grow"></span><div id="ads"></div></div><div id="tiles"></div></div>
+    <div id="left"><nav id="tabs" aria-label="Filtrar entradas"></nav><div id="ads" hidden></div><div id="tiles"></div></div>
     <aside id="ptz" hidden></aside>
     <aside id="mixer"><div id="strips"></div></aside>
   </section>
+  </div>
+  <aside id="side" hidden><nav id="side-tabs"></nav><div id="p-chat" class="panel" hidden></div><div id="p-multi" class="panel" hidden></div></aside>
 </main>
 <footer id="foot">
-  <button id="f-rec" class="out"></button><button id="f-live" class="out"></button><button id="f-cam" class="out"></button>
-  <div class="join"><button id="f-clip"></button><select id="f-clip-s" aria-label="Duración del clip"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option></select><button id="f-clips">Ver clips</button></div>
-  <span id="dests"></span><span class="grow"></span>
-  <button id="f-vert"></button><button id="f-auto"></button><button id="f-ptz"></button><button id="f-mixer"></button>
+  <button id="f-add"></button><i class="sep"></i>
+  <button id="f-rec" class="out"></button><button id="f-live" class="out"></button><span id="dests"></span><button id="f-cam" class="out"></button><i class="sep"></i>
+  <div class="join"><button id="f-clip"></button><button id="f-replay"></button><select id="f-clip-s" aria-label="Duración del clip y de la repetición"><option value="10">10 s</option><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option></select><button id="f-clips">Ver clips</button></div>
+  <span class="grow"></span>
+  <button id="f-chat"></button><button id="f-multi"></button><button id="f-vert"></button><button id="f-auto"></button><button id="f-ptz"></button><button id="f-mixer"></button>
 </footer>
 <div id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>

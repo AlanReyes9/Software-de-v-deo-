@@ -167,9 +167,9 @@ class Link {
     if (!room) throw new Stop('Ese canal de Kick no tiene chat');
     const post = async (path, body) => (await this.get(kickApi + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', origin: kick, referer: `${kick}/` }, body: JSON.stringify(body) })).json();
     const me = crypto.randomUUID();
-    const link = (await post(`/channels/${info.id}/chat/connection`, { client: { id: me, type: 'web' }, capabilities: { accepted_providers: [{ provider: 'centrifugo' }] } })).data;
+    const link = (await post(`/channels/${info.id}/chat/connection`, { client: { id: me, type: 'web' }, capabilities: { accepted_providers: [{ provider: 'centrifugo' }] } })).data?.connections?.find((c) => c.provider === 'centrifugo');
     const url = link?.credentials?.url;
-    if (link?.provider !== 'centrifugo' || !/^wss?:/.test(url || '')) throw new Error('Kick ha cambiado su chat; hace falta actualizar Cabina');
+    if (!/^wss?:/.test(url || '')) throw new Error('Kick ha cambiado su chat; hace falta actualizar Cabina');
     const pass = await post('/auth/connection', { client_id: link.credentials.client_id || me });
     const token = pass.data?.token || pass.token;
     await this.socket(url, (ws) => ws.send(JSON.stringify({ connect: { token, name: 'js' }, id: 1 })), (text, ws) => {
